@@ -178,6 +178,7 @@ export function Ledger({ product }: { product?: Product }) {
     } catch {
       if (n === sequence.current) setError("Could not load this day.");
     }
+    return null;
   }
   useEffect(() => {
     setNotice("");
