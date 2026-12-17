@@ -16,8 +16,8 @@ C4Context
   title MacroScan and its owner
   Person(owner, "Owner", "Uses a phone or desktop browser")
   System(app, "MacroScan", "Identifies packages and records portions")
-  System_Ext(off, "Open Food Facts", "Public product catalog")
   System_Ext(chat, "Optional chat app", "Receives only what the owner pastes")
+  System_Ext(off, "Open Food Facts", "Public product catalog")
   Rel(owner, app, "Scans and logs food")
   Rel(app, off, "Looks up a barcode", "HTTPS")
   Rel(owner, chat, "Pastes a daily table", "Markdown")
