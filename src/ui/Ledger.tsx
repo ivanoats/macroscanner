@@ -260,6 +260,53 @@ export function Ledger({ product }: { product?: Product }) {
       setBusy(false);
     }
   }
+  function renderServingUnit() {
+    return (
+      <label>
+        Serving unit
+        <select
+          className={fieldInput()}
+          value={form.unit}
+          onChange={(e) =>
+            setForm({
+              ...form,
+              unit: e.target.value,
+              quantity: "1",
+              portion: "serving",
+              confirmed: false,
+            })
+          }
+        >
+          {!form.unit && <option value="">Choose unit</option>}
+          <option value="g">g</option>
+          <option value="ml">mL</option>
+        </select>
+      </label>
+    );
+  }
+  function renderPortionUnit() {
+    return (
+      <label>
+        Portion unit
+        <select
+          className={fieldInput()}
+          value={form.portion}
+          onChange={(e) => setForm({ ...form, portion: e.target.value })}
+        >
+          <option value="serving">
+            {imported?.nutrition.reference === "per100"
+              ? "Reference portions"
+              : "Servings"}
+          </option>
+          {form.unit === "g" ? (
+            ["g", "oz"].map((unit) => <option key={unit}>{unit}</option>)
+          ) : (
+            <option value="ml">mL</option>
+          )}
+        </select>
+      </label>
+    );
+  }
   function renderLabel() {
     return (
       <fieldset disabled={locked}>
@@ -298,26 +345,7 @@ export function Ledger({ product }: { product?: Product }) {
         )}
         <div className="pair">
           {numberField("amount")}
-          <label>
-            Serving unit
-            <select
-              className={fieldInput()}
-              value={form.unit}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  unit: e.target.value,
-                  quantity: "1",
-                  portion: "serving",
-                  confirmed: false,
-                })
-              }
-            >
-              {!form.unit && <option value="">Choose unit</option>}
-              <option value="g">g</option>
-              <option value="ml">mL</option>
-            </select>
-          </label>
+          {renderServingUnit()}
         </div>
         <p>
           {imported?.nutrition.reference === "per100" && form.amount === "100"
@@ -348,29 +376,10 @@ export function Ledger({ product }: { product?: Product }) {
   function renderPortion() {
     return (
       <>
-        {" "}
         <h2>My portion</h2>
         <div className="pair">
           {numberField("quantity")}
-          <label>
-            Portion unit
-            <select
-              className={fieldInput()}
-              value={form.portion}
-              onChange={(e) => setForm({ ...form, portion: e.target.value })}
-            >
-              <option value="serving">
-                {imported?.nutrition.reference === "per100"
-                  ? "Reference portions"
-                  : "Servings"}
-              </option>
-              {form.unit === "g" ? (
-                ["g", "oz"].map((unit) => <option key={unit}>{unit}</option>)
-              ) : (
-                <option value="ml">mL</option>
-              )}
-            </select>
-          </label>
+          {renderPortionUnit()}
         </div>
         {referenceAmount && form.unit && (
           <small>
