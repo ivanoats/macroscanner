@@ -37,13 +37,16 @@ export function createApp(
   const host = new URL(origin).host;
   app.use("*", async (c, next) => {
     c.header("Content-Security-Policy", contentSecurityPolicy);
-    c.header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+    c.header(
+      "Permissions-Policy",
+      "camera=(self), microphone=(), geolocation=()",
+    );
     c.header("Referrer-Policy", "no-referrer");
     c.header("X-Content-Type-Options", "nosniff");
     c.header("X-Frame-Options", "DENY");
     if (c.req.header("host") !== host) return c.text("Unexpected host", 403);
     if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
-    await next();
+    return next();
   });
   app.use("/api/*", async (c, next) => {
     if (c.req.method === "GET" || c.req.method === "HEAD") return next();
