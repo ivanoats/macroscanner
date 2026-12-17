@@ -36,7 +36,7 @@ it("keeps hostile names inside a single Markdown table row", () => {
   if (!row) throw new Error("Missing exported entry");
   expect(row).not.toMatch(/[\u2028\u2029\u0085\r]/u);
   // Only escaped pipes may appear inside the name cell.
-  expect(row.split(/(?<!\\)\|/u).length).toBe(lines[4].split("|").length);
+  expect(row.split(/(?<!\\)\|/u)).toHaveLength(lines[4].split("|").length);
   expect(lines).toHaveLength(8);
 });
 
