@@ -116,6 +116,26 @@ it("scales from the original label at a half-calorie boundary", () => {
     ).toBe(27.5);
   }
 });
+it("rejects labels whose derived nutrients exceed the storage bound", () => {
+  expect(
+    writeSchema.safeParse({
+      ...input,
+      label: { ...input.label, kcal: 2, quantity: 1e9 },
+    }).success,
+  ).toBe(false);
+  expect(
+    writeSchema.safeParse({
+      ...input,
+      label: { ...input.label, amount: 0.000001, kcal: 1e9 },
+    }).success,
+  ).toBe(false);
+  expect(
+    writeSchema.safeParse({
+      ...input,
+      label: { ...input.label, kcal: 1e9 },
+    }).success,
+  ).toBe(true);
+});
 
 it("repeats the original snapshot once per intent, then tombstones only the chosen repeat", async () => {
   const ledger = openLedger(":memory:");
@@ -150,6 +170,13 @@ it("repeats the original snapshot once per intent, then tombstones only the chos
       },
       true,
     );
+    const undoOriginal = {
+      id: input.id,
+      key: crypto.randomUUID(),
+      expectedRevision: 1,
+    };
+    expect((await mutate(undoOriginal, "DELETE")).status).toBe(409);
+    expect(ledger.day(input.date).entries).toEqual([original]);
     const repeat = {
       id: crypto.randomUUID(),
       key: crypto.randomUUID(),
@@ -233,12 +260,23 @@ it("backs up a v1 ledger before migrating and preserves receipts across restart"
     old.close();
     const ledger = openLedger(path);
     const deletion = {
-      id: input.id,
+      id: crypto.randomUUID(),
       key: crypto.randomUUID(),
       expectedRevision: 1 as const,
     };
+    const repeat = {
+      id: deletion.id,
+      key: crypto.randomUUID(),
+      expectedRevision: 0 as const,
+      date: "2026-03-09",
+      timeZone: "UTC",
+      capturedAt: "2026-03-09T13:00:00.000Z",
+      repeatOf: input.id,
+      sourceRevision: 1 as const,
+    };
     try {
       expect(ledger.recent()).toEqual([original]);
+      expect(ledger.repeat(repeat)).not.toBeNull();
       expect(ledger.undo(deletion)).toBe(true);
     } finally {
       ledger.close();
@@ -247,8 +285,8 @@ it("backs up a v1 ledger before migrating and preserves receipts across restart"
     try {
       expect(reopened.undo(deletion)).toBe(true);
       expect(reopened.save(input)).toEqual(original);
-      expect(reopened.recent()).toEqual([]);
-      expect(reopened.day(input.date).revision).toBe(2);
+      expect(reopened.recent()).toEqual([original]);
+      expect(reopened.day(repeat.date).revision).toBe(2);
     } finally {
       reopened.close();
     }
@@ -296,12 +334,18 @@ it("keeps the latest portion per barcode alias or distinct manual label", () => 
     add(1, 100);
     const latest = add(2, 100);
     const other = add(1, 120);
-    const upc = add(1, 130, "041303001233");
+    add(1, 130, "041303001233");
     const ean = add(3, 130, "0041303001233");
     if (!ean) throw new Error("Expected a saved alias");
     expect(ledger.recent()).toEqual([ean, other, latest]);
-    ledger.undo({ key: crypto.randomUUID(), id: ean.id, expectedRevision: 1 });
-    expect(ledger.recent()).toEqual([upc, other, latest]);
+    expect(
+      ledger.undo({
+        key: crypto.randomUUID(),
+        id: ean.id,
+        expectedRevision: 1,
+      }),
+    ).toBe(false);
+    expect(ledger.recent()).toEqual([ean, other, latest]);
     for (let index = 0; index < 10; index++) add(1, index);
     expect(ledger.recent().map((entry) => entry.nutrients.kcal)).toEqual([
       9, 8, 7, 6, 5, 4, 3, 2,

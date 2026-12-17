@@ -162,6 +162,8 @@ export function openLedger(path: string) {
         if (old) return old.request === request;
         if (receipt.get(input.key) || input.expectedRevision !== 1)
           return false;
+        const target = source.get(input.id);
+        if (!target || !decode(target).repeatOf) return false;
         return remove.run(input.key, request, input.id).changes === 1;
       });
     },

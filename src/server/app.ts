@@ -11,26 +11,19 @@ import {
   undoSchema,
 } from "../domain/ledger.ts";
 import type { openLedger } from "./ledger.ts";
-// The UI only talks to its own origin and instantiates a self-hosted WASM
-// reader, so everything else can be denied.
-export const securityHeaders = {
-  "Content-Security-Policy": [
-    "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval'",
-    "style-src 'self'",
-    "img-src 'self' data: blob:",
-    "media-src 'self' blob:",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join("; "),
-  "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
-  "X-Frame-Options": "DENY",
-  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
-};
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'none'",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "img-src 'self' data:",
+  "media-src 'self'",
+  "object-src 'none'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self'",
+  "worker-src 'self'",
+].join("; ");
 export function createApp(
   origin: string,
   request: typeof fetch,
@@ -43,14 +36,14 @@ export function createApp(
 
   const host = new URL(origin).host;
   app.use("*", async (c, next) => {
-    // Set before the host check so rejections carry the same headers.
-    for (const [name, value] of Object.entries(securityHeaders))
-      c.header(name, value);
+    c.header("Content-Security-Policy", contentSecurityPolicy);
+    c.header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("X-Frame-Options", "DENY");
     if (c.req.header("host") !== host) return c.text("Unexpected host", 403);
     if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
     await next();
-    for (const [name, value] of Object.entries(securityHeaders))
-      c.res.headers.set(name, value);
   });
   app.use("/api/*", async (c, next) => {
     if (c.req.method === "GET" || c.req.method === "HEAD") return next();
