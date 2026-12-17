@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { App } from "./App.tsx";
+import { App } from "./main.tsx";
 import { scan } from "../adapters/scanner.ts";
 import { barcode } from "../domain/barcode.ts";
 import {
@@ -142,7 +142,7 @@ it("handles camera denial, then allows another scan", async () => {
   click("Scan barcode");
   await screen.findByText(/Camera access denied/);
   const match = barcode(code, "EAN_13");
-  if (!match) throw Error("Invalid fixture");
+  if (!match) throw new Error("Invalid fixture");
   vi.mocked(scan).mockResolvedValueOnce(match);
   click("Scan barcode");
   await screen.findByDisplayValue("Spread");
