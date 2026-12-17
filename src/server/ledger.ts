@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
+import { closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   createEntry,
@@ -17,9 +17,16 @@ function migrate(db: DatabaseSync, path: string) {
   if (version !== 0 && version !== 1)
     throw new Error("Unsupported ledger version");
   if (version === 1 && path !== ":memory:") {
-    db.prepare("VACUUM INTO ?").run(`${path}.v1-${Date.now()}.db`);
+    const backup = `${path}.v1-${crypto.randomUUID()}.db`;
+    closeSync(openSync(backup, "wx", 0o600));
+    db.prepare("VACUUM INTO ?").run(backup);
   }
   db.exec("BEGIN IMMEDIATE");
+  // Another process may have finished migration while we waited for the lock.
+  if (db.prepare("PRAGMA user_version").get()?.user_version === 2) {
+    db.exec("ROLLBACK");
+    return;
+  }
   if (version === 0)
     db.exec(`
     CREATE TABLE entries (

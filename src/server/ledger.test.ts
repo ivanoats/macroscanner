@@ -1,5 +1,5 @@
 import { it, expect, vi } from "vitest";
-import { mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, readdirSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -256,6 +256,7 @@ it("backs up a v1 ledger before migrating and preserves receipts across restart"
       file.startsWith("ledger.db.v1-"),
     );
     expect(copies).toHaveLength(1);
+    expect(statSync(join(dir, copies[0])).mode & 0o777).toBe(0o600);
     const backup = new DatabaseSync(join(dir, copies[0]), { readOnly: true });
     try {
       expect(backup.prepare("PRAGMA user_version").get()?.user_version).toBe(1);
@@ -297,8 +298,8 @@ it("keeps the latest portion per barcode alias or distinct manual label", () => 
     const other = add(1, 120);
     const upc = add(1, 130, "041303001233");
     const ean = add(3, 130, "0041303001233");
-    expect(ledger.recent()).toEqual([ean, other, latest]);
     if (!ean) throw new Error("Expected a saved alias");
+    expect(ledger.recent()).toEqual([ean, other, latest]);
     ledger.undo({ key: crypto.randomUUID(), id: ean.id, expectedRevision: 1 });
     expect(ledger.recent()).toEqual([upc, other, latest]);
     for (let index = 0; index < 10; index++) add(1, index);

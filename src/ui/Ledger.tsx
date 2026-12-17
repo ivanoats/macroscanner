@@ -134,15 +134,13 @@ export function Ledger({ product }: { product?: Product }) {
       panel.current?.scrollIntoView({ block: "start" }),
     );
   }
+  const handledProduct = useRef<Product | undefined>(undefined);
   useEffect(() => {
-    if (
-      product?.nutrition &&
-      !saving.current &&
-      !pending &&
-      (!editing || form === initial.current)
-    )
-      loadProduct(product);
-  }, [product]);
+    if (locked || !product?.nutrition || handledProduct.current === product)
+      return;
+    handledProduct.current = product;
+    if (!editing || form === initial.current) loadProduct(product);
+  }, [product, locked, editing, form]);
   const referenceAmount =
     imported?.nutrition.reference === "per100" &&
     form.unit === initial.current.unit &&
@@ -173,7 +171,10 @@ export function Ledger({ product }: { product?: Product }) {
     setFallback("");
     try {
       const fresh = await getDay(date);
-      if (n === sequence.current) setDay(fresh);
+      if (n === sequence.current) {
+        setDay(fresh);
+        return fresh;
+      }
     } catch {
       if (n === sequence.current) setError("Could not load this day.");
     }
@@ -235,7 +236,7 @@ export function Ledger({ product }: { product?: Product }) {
         headers: { "Content-Type": "application/json", "X-MacroScan": "1" },
         body: JSON.stringify(write),
       });
-      if (response.status === 400 || response.status === 409) {
+      if ([400, 404, 409, 422].includes(response.status)) {
         setPending(undefined);
         if (!("label" in write)) {
           await refresh(date);
@@ -253,15 +254,18 @@ export function Ledger({ product }: { product?: Product }) {
       }
       if (!response.ok) throw Error();
       setPending(undefined);
-      if ("repeatOf" in write) {
-        setNotice("Portion logged.");
-      } else if (write.expectedRevision === 1) {
-        setNotice("Repeat undone.");
-      }
       setEditing(false);
       setForm(blank);
       clearImport();
-      await refresh(date);
+      const fresh = await refresh(date);
+      if (!fresh) return;
+      if (write.expectedRevision === 1) {
+        setNotice("Repeat undone.");
+      } else if (!fresh.entries.some((entry) => entry.id === write.id)) {
+        setNotice("This entry was saved and later removed.");
+      } else if ("repeatOf" in write) {
+        setNotice("Portion logged.");
+      }
     } catch {
       setError(
         write.expectedRevision === 1
@@ -503,6 +507,7 @@ export function Ledger({ product }: { product?: Product }) {
                   type="button"
                   className={button({ variant: "secondary" })}
                   disabled={locked}
+                  aria-label={`Undo repeat ${entry.snapshot.name}, ${portionText(entry)}`}
                   onClick={() =>
                     submit({
                       id: entry.id,
@@ -581,7 +586,6 @@ export function Ledger({ product }: { product?: Product }) {
         <button
           type="button"
           className={button()}
-          disabled={busy}
           onClick={() => submit(pending)}
         >
           {pending.expectedRevision === 1 ? "Retry undo" : "Retry save"}

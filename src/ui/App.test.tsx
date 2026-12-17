@@ -48,7 +48,14 @@ beforeEach(() => {
     const data = JSON.parse(body);
     const source = entries.find((entry) => entry.id === data.repeatOf);
     const entry = source
-      ? { ...source, id: data.id, date: data.date, repeatOf: source.id }
+      ? {
+          ...source,
+          id: data.id,
+          date: data.date,
+          capturedAt: data.capturedAt,
+          timeZone: data.timeZone,
+          repeatOf: source.id,
+        }
       : createEntry(data as Write);
     entries.push(entry);
     return Promise.resolve(Response.json(entry));
@@ -232,7 +239,7 @@ it("retries undo with the same receipt and restores the prior total", async () =
   expect(repeat.id).not.toBe(original.id);
   expect(repeat.key).not.toBe(original.key);
   remove.mockRejectedValueOnce(new Error("offline"));
-  click("Undo repeat");
+  click("Undo repeat Spread, 25 g");
   await screen.findByText(/Undo not confirmed/);
   click("Retry undo");
   await screen.findByText("Repeat undone.");
@@ -279,4 +286,40 @@ it("recovers from a failed recent list and expands longer lists", async () => {
   click("Repeat Bread, 100 g");
   await screen.findByText(/entry changed/);
   expect(screen.queryByText("Retry save")).toBeNull();
+});
+
+it("loads a new lookup after resolving an uncertain save", async () => {
+  search();
+  await screen.findByDisplayValue("Spread");
+  save.mockRejectedValueOnce(new Error("offline"));
+  click("Log item");
+  await screen.findByText(/Save not confirmed/);
+  lookup.mockResolvedValueOnce(Response.json({ ...item, name: "Oats" }));
+  search();
+  await screen.findByText("Replace form with Oats");
+  click("Retry save");
+  await screen.findByDisplayValue("Oats");
+  expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+});
+
+it.each([404, 422])("unlocks the form after HTTP %s", async (status) => {
+  search();
+  await screen.findByDisplayValue("Spread");
+  save.mockResolvedValueOnce(new Response(null, { status }));
+  click("Log item");
+  await screen.findByText("Check the label and date.");
+  expect(screen.queryByText("Retry save")).toBeNull();
+  click("Log item");
+  await screen.findByText("Recents");
+});
+
+it("reports a replayed receipt for a repeat already removed elsewhere", async () => {
+  search();
+  await screen.findByDisplayValue("Spread");
+  click("Log item");
+  await screen.findByRole("button", { name: "Repeat Spread, 25 g" });
+  save.mockResolvedValueOnce(Response.json({ revision: 1 }));
+  click("Repeat Spread, 25 g");
+  await screen.findByText("This entry was saved and later removed.");
+  expect(screen.queryByText("Portion logged.")).toBeNull();
 });
