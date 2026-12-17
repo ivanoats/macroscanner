@@ -10,36 +10,34 @@ import {
 type Props = {
   day: Day;
   disabled: boolean;
-  repeat: (entry: Entry) => void;
+  repeat: (entry: Entry) => Promise<void>;
 };
-export function Recents({ day, disabled, repeat }: Props) {
+export function Recents({ day, disabled, repeat }: Readonly<Props>) {
   const [items, setItems] = useState<Entry[]>([]);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      try {
-        const response = await fetch("/api/recent", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error("Recents unavailable");
-        const recent: Entry[] = await response.json();
-        if (!Array.isArray(recent)) throw new Error("Invalid recents");
-        if (!controller.signal.aborted) {
-          setItems(recent);
-          setFailed(false);
-        }
-      } catch {
-        if (!controller.signal.aborted) setFailed(true);
+      const response = await fetch("/api/recent", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("Recents unavailable");
+      const recent: Entry[] = await response.json();
+      if (!Array.isArray(recent)) throw new Error("Invalid recents");
+      if (!controller.signal.aborted) {
+        setItems(recent);
+        setFailed(false);
       }
     }
-    load();
+    load().catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
     return () => controller.abort();
   }, [day]);
   if (failed)
-    return <p role="status">Recents unavailable. Tap Refresh to try again.</p>;
+    return <output>Recents unavailable. Tap Refresh to try again.</output>;
   if (!items.length) return null;
   return (
     <section className={card()} aria-labelledby="recents-title">

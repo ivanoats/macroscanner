@@ -184,7 +184,7 @@ export function Ledger({ product }: { product?: Product }) {
   }, [date]);
 
   function repeat(entry: Entry) {
-    submit({
+    return submit({
       id: crypto.randomUUID(),
       key: crypto.randomUUID(),
       expectedRevision: 0,
@@ -197,7 +197,7 @@ export function Ledger({ product }: { product?: Product }) {
   }
   function save() {
     if (!label.success) return;
-    submit(
+    return submit(
       pending ?? {
         id: crypto.randomUUID(),
         key: crypto.randomUUID(),
@@ -617,7 +617,7 @@ export function Ledger({ product }: { product?: Product }) {
           className={card()}
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            return save();
           }}
         >
           {renderLabel()}
