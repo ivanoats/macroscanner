@@ -134,7 +134,7 @@ export function Ledger({ product }: { product?: Product }) {
       panel.current?.scrollIntoView({ block: "start" }),
     );
   }
-  const handledProduct = useRef<Product | undefined>(undefined);
+  const handledProduct = useRef<Product | null>(null);
   useEffect(() => {
     if (locked || !product?.nutrition || handledProduct.current === product)
       return;
@@ -196,9 +196,9 @@ export function Ledger({ product }: { product?: Product }) {
       sourceRevision: entry.revision,
     });
   }
-  function save() {
+  async function save() {
     if (!label.success) return;
-    return submit(
+    await submit(
       pending ?? {
         id: crypto.randomUUID(),
         key: crypto.randomUUID(),
