@@ -1,0 +1,137 @@
+body {
+  background: #f6f7f2;
+  color: #162f28;
+  font: 1rem/1.5 system-ui;
+  margin: 0;
+}
+main {
+  max-width: 30rem;
+  margin: auto;
+  padding: 1.5rem;
+}
+header,
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+header {
+  border-bottom: 1px solid #ccd6cd;
+  padding-bottom: 1rem;
+}
+strong {
+  font-size: 1.25rem;
+  letter-spacing: -0.04em;
+}
+h1 {
+  letter-spacing: -0.045em;
+  margin: 1.5rem 0 0;
+}
+p,
+footer,
+small {
+  color: #4b625b;
+}
+p {
+  margin: 0.2rem 0 1.4rem;
+}
+section,
+article {
+  padding: 1rem;
+  border: 1px solid #cedbd3;
+  background: white;
+  border-radius: 1.2rem;
+}
+.view {
+  height: clamp(9rem, 28vh, 15rem);
+  background: #e6f0e6;
+  display: grid;
+  place-items: center;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  margin-bottom: 1rem;
+  position: relative;
+}
+video {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #142d26;
+}
+.bars {
+  width: 8rem;
+  height: 4.5rem;
+  background: repeating-linear-gradient(
+    90deg,
+    #153d31 0 2px,
+    transparent 2px 5px,
+    #153d31 5px 10px,
+    transparent 10px 12px,
+    #153d31 12px 13px,
+    transparent 13px 17px
+  );
+  position: relative;
+}
+.bars:after {
+  content: "";
+  position: absolute;
+  inset: 50% -15%;
+  height: 3px;
+  background: #e65d28;
+  box-shadow: 0 0 0 2px white;
+}
+button,
+input,
+select {
+  min-height: 3.2rem;
+  border-radius: 0.7rem;
+  font: inherit;
+  padding: 0 1rem;
+  box-sizing: border-box;
+}
+button {
+  cursor: pointer;
+  color: white;
+  background: #116048;
+  border: none;
+  font-weight: 650;
+}
+section button,
+select {
+  width: 100%;
+}
+input,
+select {
+  border: 1px solid #81988e;
+  background: white;
+  color: inherit;
+}
+input {
+  min-width: 0;
+  flex: 1;
+}
+form,
+article,
+footer {
+  margin: 1.4rem 0;
+}
+label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+select {
+  margin-top: 0.5rem;
+}
+footer {
+  font-size: 0.875rem;
+}
+a {
+  color: inherit;
+}
+h2 {
+  margin: 0.3rem 0;
+  overflow-wrap: anywhere;
+}
