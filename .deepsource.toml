@@ -1,0 +1,34 @@
+version = 1
+
+test_patterns = [
+  "src/**/*.test.ts",
+  "src/**/*.test.tsx",
+  "tests/**",
+]
+
+exclude_patterns = [
+  "coverage/**",
+  "dist/**",
+  "node_modules/**",
+  "playwright-report/**",
+  "styled-system/**",
+  "test-results/**",
+]
+
+[[analyzers]]
+name = "javascript"
+enabled = true
+
+  [analyzers.meta]
+  dialect = "typescript"
+  module_system = "es-modules"
+  environment = ["nodejs", "browser", "vitest"]
+  plugins = ["react"]
+
+[[analyzers]]
+name = "secrets"
+enabled = true
+
+[[analyzers]]
+name = "test-coverage"
+enabled = true

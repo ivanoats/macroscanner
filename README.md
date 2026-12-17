@@ -1,5 +1,7 @@
 # MacroScan
 
+[![DeepSource](https://app.deepsource.com/gh/ivanoats/macroscanner.svg/?label=code+coverage&show_trend=true&token=mtjlN1FCYsQJoU6Gg8G5zuA8)](https://app.deepsource.com/gh/ivanoats/macroscanner/)
+
 MacroScan is a single-user scanner and SQLite food log. Scan a package to
 identify the product or choose **Manual food** to log a label. Scans supply a
 name only in this preview. Enter the nutrition values printed on the package.
@@ -70,6 +72,13 @@ use an existing Chromium executable. Browser tests feed generated barcodes into
 a canvas video stream and intercept lookup requests. Server tests use provider
 fixtures. Browser tests use an in-memory ledger. The restart test uses a
 temporary SQLite file.
+
+### Code coverage
+
+Run `npm run test:coverage` to generate `coverage/lcov.info`. The badge tracks
+Vitest coverage across the TypeScript source, including UI files. Playwright
+runs separately. Only pushes to `main` report coverage to DeepSource using
+GitHub Actions OIDC. Pull requests run the tests without upload credentials.
 
 ## Verify on iPhone
 
