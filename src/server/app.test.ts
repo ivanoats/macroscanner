@@ -1,6 +1,10 @@
+import { openLedger } from "./ledger.ts";
+import { afterAll } from "vitest";
 import { it, expect, vi } from "vitest";
 import { barcode } from "../domain/barcode.ts";
 import { createApp } from "./app.ts";
+const ledger = openLedger(":memory:");
+afterAll(() => ledger.close());
 const origin = "http://127.0.0.1:3001";
 const raw = "041303001233";
 const headers = {
@@ -10,7 +14,7 @@ const headers = {
   "x-macroscan": "1",
 };
 function post(request: typeof fetch, code = raw, overrides = {}) {
-  return createApp(origin, request).request(origin + "/api/lookup", {
+  return createApp(origin, request, ledger).request(origin + "/api/lookup", {
     method: "POST",
     headers: { ...headers, ...overrides },
     body: JSON.stringify({ raw: code, format: "UPC_A" }),

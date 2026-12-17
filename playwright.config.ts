@@ -10,7 +10,7 @@ export default defineConfig({
   },
   webServer: {
     command: "npm start",
-    env: { PORT: "3187", APP_ORIGIN: baseURL },
+    env: { LEDGER_PATH: ":memory:", PORT: "3187", APP_ORIGIN: baseURL },
     url: baseURL,
   },
 });

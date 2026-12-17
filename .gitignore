@@ -8,3 +8,10 @@ backups/
 test-results/
 playwright-report/
 .DS_Store
+
+# Machine-specific deployment and test files
+*.local
+*.plist
+*.pem
+*.key
+*.ts.net

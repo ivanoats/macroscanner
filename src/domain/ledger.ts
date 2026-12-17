@@ -1,0 +1,164 @@
+import { z } from "zod";
+const nutrient = z.number().nonnegative().max(1e9);
+const amount = z.number().positive().min(0.000001).max(1e9);
+export const daySchema = z.iso.date();
+export const labelSchema = z
+  .strictObject({
+    name: z.string().trim().min(1).max(180),
+    unit: z.enum(["g", "ml"]),
+    amount,
+    kcal: nutrient,
+    protein: nutrient,
+    carbs: nutrient,
+    fat: nutrient,
+    quantity: amount,
+    portion: z.enum(["serving", "g", "oz", "ml"]),
+    confirmed: z.boolean(),
+  })
+  .refine(
+    (v) =>
+      v.portion === "serving" ||
+      (v.unit === "ml" ? v.portion === "ml" : v.portion !== "ml"),
+  );
+export const writeSchema = z.strictObject({
+  id: z.uuid(),
+  key: z.uuid(),
+  expectedRevision: z.literal(0),
+  date: daySchema,
+  capturedAt: z.iso.datetime(),
+  timeZone: z
+    .string()
+    .max(100)
+    .refine((t) => {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: t });
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+  label: labelSchema,
+});
+type Label = z.infer<typeof labelSchema>;
+export type Write = z.infer<typeof writeSchema>;
+type Nutrients = Pick<Label, "kcal" | "protein" | "carbs" | "fat">;
+function scale(n: Nutrients, factor: number) {
+  return {
+    kcal: n.kcal * factor,
+    protein: n.protein * factor,
+    carbs: n.carbs * factor,
+    fat: n.fat * factor,
+  };
+}
+export function resolveServing(v: Label) {
+  const factor =
+    v.portion === "serving" ? v.amount : v.portion === "oz" ? 28.349523125 : 1;
+  const resolved = { amount: v.quantity * factor, unit: v.unit };
+  const per100 = scale(v, 100 / v.amount);
+  return { resolved, per100, nutrients: scale(per100, resolved.amount / 100) };
+}
+export function createEntry(w: Write) {
+  const { id, date, capturedAt, timeZone, label: v } = w;
+  const { resolved, per100, nutrients } = resolveServing(v);
+  const measure = { amount: v.amount, unit: v.unit };
+  const verification = v.confirmed ? "label_confirmed" : "unverified";
+  return {
+    id,
+    date,
+    capturedAt,
+    timeZone,
+    revision: 1,
+    resolved,
+    nutrients,
+    portion: {
+      quantity: v.quantity,
+      unit: v.portion,
+      ...(v.portion === "serving" ? { servingId: "label" } : {}),
+    },
+    snapshot: {
+      name: v.name,
+      facts: {
+        basis: { amount: 100, unit: v.unit },
+        nutrients: per100,
+        original: { basis: measure, nutrients: scale(v, 1) },
+      },
+      servings: [
+        { id: "label", measure, label: "Label serving", isDefault: true },
+      ],
+      provenance: {
+        source: "manual",
+        verification,
+        capturedAt,
+        ...(v.confirmed ? { verifiedAt: capturedAt } : {}),
+      },
+    },
+  };
+}
+export type Entry = ReturnType<typeof createEntry>;
+export function total(entries: Entry[]) {
+  const result = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  for (const { nutrients } of entries) {
+    for (const key of Object.keys(result) as (keyof Nutrients)[])
+      result[key] += nutrients[key];
+  }
+  return result;
+}
+export type Day = {
+  date: string;
+  entries: Entry[];
+  totals: Nutrients;
+  revision: number;
+};
+export function macros(n: Nutrients) {
+  return [
+    n.kcal.toFixed(0),
+    n.protein.toFixed(1),
+    n.carbs.toFixed(1),
+    n.fat.toFixed(1),
+  ];
+}
+export function summary(n: Nutrients) {
+  const [k, p, c, f] = macros(n);
+  return (
+    k + " kcal · " + p + " g protein · " + c + " g carbs · " + f + " g fat"
+  );
+}
+export function portionText({ resolved }: Pick<Entry, "resolved">) {
+  return (
+    Number(resolved.amount.toPrecision(8)) +
+    " " +
+    (resolved.unit === "ml" ? "mL" : "g")
+  );
+}
+export function markdown(day: Day) {
+  const rows = day.entries.map((e) => {
+    const name = e.snapshot.name
+      .replace(/\\/g, "\\\\")
+      .replace(/\|/g, "\\|")
+      .replace(/[\r\n]+/g, " ");
+    const verified =
+      e.snapshot.provenance.verification === "label_confirmed"
+        ? "label confirmed"
+        : "unverified";
+    return (
+      "| " +
+      [
+        name,
+        portionText(e),
+        ...macros(e.nutrients),
+        "Manual, " + verified,
+      ].join(" | ") +
+      " |"
+    );
+  });
+  return [
+    "## MacroScan food log for " + day.date,
+    "",
+    "Replace the previous MacroScan snapshot for this date. Keep meals recorded separately in chat. Macros are in grams.",
+    "",
+    "| Food | Amount | kcal | Protein | Carbs | Fat | Source and verification |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    ...rows,
+    "| Total | | " + macros(day.totals).join(" | ") + " | |",
+  ].join("\n");
+}
