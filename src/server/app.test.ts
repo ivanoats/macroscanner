@@ -58,3 +58,30 @@ it("distinguishes misses, failures and incomplete products", async () => {
     expect(await (await post(request)).json()).toEqual({ status });
   }
 });
+it("checks aliases after an incomplete record or transient server error", async () => {
+  for (const first of [
+    Response.json({ status: 1, product: { code: raw, product_name: " " } }),
+    new Response(null, { status: 500 }),
+  ]) {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 1,
+          product: { code: "0" + raw, product_name: "Alias" },
+        }),
+      );
+    expect(await (await post(request)).json()).toMatchObject({ name: "Alias" });
+    expect(request.mock.calls[0][1].signal).toBe(
+      request.mock.calls[1][1].signal,
+    );
+  }
+});
+it("does not retry a rate limit", async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValue(new Response(null, { status: 429 }));
+  expect((await post(request)).status).toBe(503);
+  expect(request).toHaveBeenCalledTimes(1);
+});

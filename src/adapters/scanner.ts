@@ -26,7 +26,8 @@ export async function scan(video: HTMLVideoElement, signal: AbortSignal) {
     await video.play();
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-    while (!signal.aborted) {
+    while (true) {
+      signal.throwIfAborted();
       if (stream.getVideoTracks()[0].readyState === "ended")
         throw Error("Camera stopped");
       if (video.videoWidth && video.videoHeight) {
@@ -39,6 +40,7 @@ export async function scan(video: HTMLVideoElement, signal: AbortSignal) {
           ctx.getImageData(0, 0, canvas.width, canvas.height),
           { formats: ["EAN13", "EAN8", "UPCA", "UPCE"] },
         );
+        signal.throwIfAborted();
         for (const result of results) {
           const raw =
             result.format === "UPCE"
