@@ -88,19 +88,20 @@ export function nutrition(product: Fields) {
   const available = coverage(perServing);
   const normalized = coverage(per100);
   const useServing =
-    measured &&
+    (measured || normalized === 0) &&
     available > 0 &&
     (available > normalized ||
       (available === normalized && product.nutrition_data_per === "serving"));
+  const suggestedAmount = measured ? amount : undefined;
   // Keep the printed basis separate from the amount the user intends to eat.
   // The OFF "_100g" fields can also describe 100 mL.
   return {
     label,
     unit: basis,
-    amount: useServing ? amount : 100,
+    amount: useServing ? suggestedAmount : 100,
     reference: useServing ? ("serving" as const) : ("per100" as const),
     values: useServing ? perServing : per100,
-    suggestedAmount: measured ? amount : undefined,
+    suggestedAmount,
     conflict,
   };
 }

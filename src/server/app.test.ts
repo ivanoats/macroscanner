@@ -14,7 +14,7 @@ const headers = {
   "x-macroscan": "1",
 };
 function post(request: typeof fetch, code = raw, overrides = {}) {
-  return createApp(origin, request, ledger).request(origin + "/api/lookup", {
+  return createApp(origin, request, ledger).request(`${origin}/api/lookup`, {
     method: "POST",
     headers: { ...headers, ...overrides },
     body: JSON.stringify({ raw: code, format: "UPC_A" }),
@@ -112,7 +112,7 @@ it("attributes only unchanged facts to the original lookup", async () => {
     ledger,
   );
   const match = await (
-    await app.request(origin + "/api/lookup", {
+    await app.request(`${origin}/api/lookup`, {
       method: "POST",
       headers,
       body: JSON.stringify({ raw, format: "UPC_A" }),

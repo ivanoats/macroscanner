@@ -118,3 +118,18 @@ it("accepts decimal commas but rejects ambiguous digit grouping", () => {
   expect(n.values.protein).toBeUndefined();
   expect(n.values.fat).toBe(1.5);
 });
+it("keeps serving-only facts without inventing a weight", () => {
+  const result = nutrition({
+    serving_size: "1 bar",
+    nutriments: {
+      "energy-kcal_serving": 150,
+      proteins_serving: 6,
+      carbohydrates_serving: 20,
+      fat_serving: 4,
+    },
+  });
+  expect(result.reference).toBe("serving");
+  expect(result.values).toEqual({ kcal: 150, protein: 6, carbs: 20, fat: 4 });
+  expect(result.amount).toBeUndefined();
+  expect(result.unit).toBeUndefined();
+});

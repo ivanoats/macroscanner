@@ -51,7 +51,7 @@ function fromProduct(product: Product) {
     ...blank,
     name: product.name,
     unit: n.unit ?? "",
-    amount: String(n.amount),
+    amount: String(n.amount ?? ""),
     kcal: String(n.values.kcal ?? ""),
     protein: String(n.values.protein ?? ""),
     carbs: String(n.values.carbs ?? ""),
@@ -59,6 +59,45 @@ function fromProduct(product: Product) {
     quantity: measured ? String(n.suggestedAmount ?? 100) : "1",
     portion: measured || "serving",
   };
+}
+const macroNames = ["Energy", "Protein", "Carbs", "Fat"];
+function ReplaceLabel({
+  product,
+  replace,
+}: {
+  product: Product;
+  replace: (product: Product) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming)
+    return (
+      <button
+        type="button"
+        className={button({ variant: "secondary" })}
+        onClick={() => setConfirming(true)}
+      >
+        Replace form with {product.name}
+      </button>
+    );
+  return (
+    <div>
+      <p>Discard your edits and use {product.name}?</p>
+      <button
+        type="button"
+        className={button()}
+        onClick={() => setConfirming(false)}
+      >
+        Keep edits
+      </button>
+      <button
+        type="button"
+        className={button({ variant: "secondary" })}
+        onClick={() => replace(product)}
+      >
+        Discard edits
+      </button>
+    </div>
+  );
 }
 export function Ledger({ product }: { product?: Product }) {
   const [date, setDate] = useState(today);
@@ -237,17 +276,12 @@ export function Ledger({ product }: { product?: Product }) {
             }
           />
         </label>
-        {product?.nutrition && product !== imported && (
-          <button
-            type="button"
-            className={button({ variant: "secondary" })}
-            onClick={() => {
-              if (window.confirm("Discard your edits and replace this label?"))
-                loadProduct(product);
-            }}
-          >
-            Replace form with {product.name}
-          </button>
+        {product && product !== imported && (
+          <ReplaceLabel
+            key={product.capturedAt}
+            product={product}
+            replace={loadProduct}
+          />
         )}
         {imported && (
           <p>
@@ -307,6 +341,14 @@ export function Ledger({ product }: { product?: Product }) {
           />{" "}
           I checked the package label
         </label>
+        {renderPortion()}
+      </fieldset>
+    );
+  }
+  function renderPortion() {
+    return (
+      <>
+        {" "}
         <h2>My portion</h2>
         <div className="pair">
           {numberField("quantity")}
@@ -323,10 +365,7 @@ export function Ledger({ product }: { product?: Product }) {
                   : "Servings"}
               </option>
               {form.unit === "g" ? (
-                <>
-                  <option>g</option>
-                  <option>oz</option>
-                </>
+                ["g", "oz"].map((unit) => <option key={unit}>{unit}</option>)
               ) : (
                 <option value="ml">mL</option>
               )}
@@ -358,7 +397,7 @@ export function Ledger({ product }: { product?: Product }) {
             </button>
           ))}
         </div>
-      </fieldset>
+      </>
     );
   }
   function renderDay(day: Day) {
@@ -376,8 +415,8 @@ export function Ledger({ product }: { product?: Product }) {
         </div>
         <dl>
           {macros(day.totals).map((value, i) => (
-            <div key={i}>
-              <dt>{["Energy", "Protein", "Carbs", "Fat"][i]}</dt>
+            <div key={macroNames[i]}>
+              <dt>{macroNames[i]}</dt>
               <dd>
                 {value} <small>{i === 0 ? "kcal" : "g"}</small>
               </dd>

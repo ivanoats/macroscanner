@@ -105,8 +105,8 @@ test("partial matches require review and cannot overwrite an edit", async ({
   await page.getByLabel("Serving unit").selectOption("g");
   await page.getByText("Look up").click();
   await expect(page.getByText("Replace form with Second")).toBeVisible();
-  page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByText("Replace form with Second").click();
+  await page.getByText("Keep edits").click();
   await expect(page.getByLabel("Food name")).toHaveValue("First");
   await page.getByText("Log item").click();
   await expect(page.locator(".entry")).toContainText(
