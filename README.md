@@ -1,6 +1,12 @@
 # MacroScan
 
-Phase 0 tests whether an iPhone can scan packaged foods and identify them through a home server. The preview shows product identity only. The SQLite ledger starts in Phase 1. See [SPEC.md](SPEC.md).
+MacroScan is a single-user scanner and SQLite food log. Scan a package to identify the product or choose **Manual food** to log a label. Scans supply a name only in this preview. Enter the nutrition values printed on the package. See [SPEC.md](SPEC.md) for the roadmap.
+
+## Log a portion
+
+Select the date, enter the serving size in grams or milliliters and fill in all four values for that serving. Enter zero where the label says zero. Choose a multiplier or enter your own portion, review the preview and tap **Log item**. On a second device, open the same server and date and tap **Refresh**. **Copy day** fetches the latest entries before preparing a Markdown table.
+
+This first ledger is online and append-only. Editing, deleting, offline storage and automatic nutrition lookup come later. If a save times out, retry in the same tab. After a reload, check the day for that entry before adding it again.
 
 ## Run locally
 
@@ -9,8 +15,11 @@ Use Node.js 24.12 or later and npm. Tested with Node.js 26.15 and npm 11.
 ```sh
 npm ci
 npm run build
+npm run migrate
 npm start
 ```
+
+The server also initializes the database on startup. It uses `./data/macro-scan.db` by default. Keep the database and backups outside the served `dist/` directory and out of Git. Set `LEDGER_PATH` to change the database location. Anyone who can reach this service can read and add entries, so restrict access before sharing the URL.
 
 Open [the local preview](http://127.0.0.1:3001). Use this exact origin. Try typing `3017620422003` or allow the camera and scan a package. Rebuild after client changes and restart after server changes.
 
@@ -26,7 +35,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Playwright starts a separate loopback server on port 3187. Set CHROMIUM_PATH to use an existing Chromium executable. Browser tests feed generated barcodes into a canvas video stream and intercept lookup requests. Server tests use provider fixtures.
+Playwright starts a separate loopback server on port 3187. Set CHROMIUM_PATH to use an existing Chromium executable. Browser tests feed generated barcodes into a canvas video stream and intercept lookup requests. Server tests use provider fixtures. Browser tests use an in-memory ledger. The restart test uses a temporary SQLite file.
 
 ## Verify on iPhone
 

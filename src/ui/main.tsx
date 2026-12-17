@@ -1,3 +1,4 @@
+import { Ledger } from "./Ledger.tsx";
 import { createRoot } from "react-dom/client";
 import { useRef, useState, useEffect } from "react";
 import { barcode, type Barcode } from "../domain/barcode.ts";
@@ -99,9 +100,11 @@ function App() {
     <>
       <header>
         <strong>MacroScan</strong>
-        <small>Scanner preview</small>
+        <small>Food ledger</small>
       </header>
-      <h1>Find a product</h1>
+      <h1>Food log</h1>
+      <Ledger productName={product?.name} />
+      <h2>Find a product</h2>
       <p>Scan the barcode on a package or enter its digits.</p>
       <section>
         <div className="view">
