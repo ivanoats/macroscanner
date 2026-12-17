@@ -14,7 +14,8 @@
     "test:e2e": "playwright test",
     "migrate": "node src/server/migrate.ts",
     "pretypecheck": "panda codegen",
-    "prebuild": "panda codegen && panda cssgen -m -o styled-system/verdant.css"
+    "prebuild": "panda codegen && panda cssgen -m -o styled-system/verdant.css",
+    "test:coverage": "vitest run src --coverage --coverage.reporter=text --coverage.reporter=lcov --coverage.include=src/**/*.ts --coverage.include=src/**/*.tsx"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
@@ -32,6 +33,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
     "bwip-js": "^4.11.4",
     "prettier": "^3.10.3",
     "typescript": "^7.0.2",
