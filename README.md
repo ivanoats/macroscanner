@@ -49,4 +49,6 @@ From another terminal on that host, run `tailscale serve --bg http://127.0.0.1:3
 
 On December 17, 2026, the local Hono endpoint returned Nutella for EAN-13 `3017620422003` through a live Open Food Facts request. Chromium decoded generated EAN-13, EAN-8, UPC-A and UPC-E images with same-origin WASM, one lookup per scan and stopped video tracks. ZXing reported the UPC-A sample as its equivalent EAN-13. The tests compare canonical GTINs.
 
-Physical iPhone testing is pending.
+On December 17, 2026, the owner reported that an iPhone scan over the private HTTPS URL correctly identified Franz English Muffins. The phone model, iOS version and barcode format were not recorded.
+
+The HTTPS check returned HTTP 200 with a valid certificate and a successful product lookup.
