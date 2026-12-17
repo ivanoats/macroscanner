@@ -38,7 +38,7 @@ for (const [bcid, text] of [
       );
       const requests: string[] = [];
       const external: string[] = [];
-      await page.route("**/*", async (route) => {
+      await page.route("**/*", (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== baseURL) {
           external.push(url.host);
