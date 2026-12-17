@@ -50,8 +50,18 @@ function App() {
         body: JSON.stringify({ raw: code.raw, format: code.format }),
         signal: controller.signal,
       });
-      const result: Result = await response.json();
+      const result: Result | null = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
+      if (
+        !result ||
+        !response.ok ||
+        !["found", "incomplete", "not_found", "unavailable"].includes(
+          result.status,
+        )
+      )
+        return setMessage(
+          "Lookup unavailable. Check the barcode and try again.",
+        );
       if (result.status === "found") {
         setProduct(result);
         setMessage("");
