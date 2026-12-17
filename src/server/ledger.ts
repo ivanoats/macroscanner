@@ -61,7 +61,7 @@ export function openLedger(path: string) {
     "SELECT request FROM deletions WHERE mutation_key=?",
   );
   const remove = db.prepare(
-    `INSERT INTO deletions SELECT id,?,? FROM active_entries WHERE id=?`,
+    "INSERT INTO deletions SELECT id,?,? FROM active_entries WHERE id=?",
   );
   const entries = db.prepare(
     "SELECT snapshot FROM active_entries WHERE day=? ORDER BY sequence",

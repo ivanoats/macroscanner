@@ -35,7 +35,7 @@ export function Recents({ day, disabled, repeat }: Props) {
         if (!controller.signal.aborted) setFailed(true);
       }
     }
-    void load();
+    load();
     return () => controller.abort();
   }, [day]);
   if (failed)

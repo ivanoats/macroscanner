@@ -184,7 +184,7 @@ export function Ledger({ product }: { product?: Product }) {
   }, [date]);
 
   function repeat(entry: Entry) {
-    void submit({
+    submit({
       id: crypto.randomUUID(),
       key: crypto.randomUUID(),
       expectedRevision: 0,
@@ -197,7 +197,7 @@ export function Ledger({ product }: { product?: Product }) {
   }
   function save() {
     if (!label.success) return;
-    void submit(
+    submit(
       pending ?? {
         id: crypto.randomUUID(),
         key: crypto.randomUUID(),
