@@ -38,6 +38,14 @@ export const writeSchema = z.strictObject({
       }
     }),
   label: labelSchema,
+  catalog: z
+    .strictObject({
+      code: z.string().regex(/^(?:[0-9]{8}|[0-9]{12,13})$/),
+      capturedAt: z.iso.datetime(),
+      corrected: z.boolean(),
+      reference: z.enum(["serving", "per100"]),
+    })
+    .optional(),
 });
 type Label = z.infer<typeof labelSchema>;
 export type Write = z.infer<typeof writeSchema>;
@@ -55,9 +63,11 @@ export function resolveServing(v: Label) {
     v.portion === "serving" ? v.amount : v.portion === "oz" ? 28.349523125 : 1;
   const resolved = { amount: v.quantity * factor, unit: v.unit };
   const per100 = scale(v, 100 / v.amount);
-  return { resolved, per100, nutrients: scale(per100, resolved.amount / 100) };
+  const multiplier =
+    v.portion === "serving" ? v.quantity : resolved.amount / v.amount;
+  return { resolved, per100, nutrients: scale(v, multiplier) };
 }
-export function createEntry(w: Write) {
+export function createEntry(w: Write, matchesCatalog = false) {
   const { id, date, capturedAt, timeZone, label: v } = w;
   const { resolved, per100, nutrients } = resolveServing(v);
   const measure = { amount: v.amount, unit: v.unit };
@@ -86,7 +96,17 @@ export function createEntry(w: Write) {
         { id: "label", measure, label: "Label serving", isDefault: true },
       ],
       provenance: {
-        source: "manual",
+        source:
+          matchesCatalog && w.catalog && !w.catalog.corrected
+            ? "openfoodfacts"
+            : "manual",
+        ...(w.catalog
+          ? {
+              externalRef: w.catalog.code,
+              lookupAt: w.catalog.capturedAt,
+              reference: w.catalog.reference,
+            }
+          : {}),
         verification,
         capturedAt,
         ...(v.confirmed ? { verifiedAt: capturedAt } : {}),
@@ -130,6 +150,14 @@ export function portionText({ resolved }: Pick<Entry, "resolved">) {
     (resolved.unit === "ml" ? "mL" : "g")
   );
 }
+export function sourceName(entry: Entry) {
+  const provenance = entry.snapshot.provenance;
+  return provenance.source === "openfoodfacts"
+    ? "Open Food Facts"
+    : provenance.externalRef
+      ? "Manual (edited from OFF)"
+      : "Manual";
+}
 export function markdown(day: Day) {
   const rows = day.entries.map((e) => {
     const name = e.snapshot.name
@@ -146,7 +174,7 @@ export function markdown(day: Day) {
         name,
         portionText(e),
         ...macros(e.nutrients),
-        "Manual, " + verified,
+        `${sourceName(e)}, ${verified}`,
       ].join(" | ") +
       " |"
     );

@@ -3,8 +3,8 @@
 [![DeepSource](https://app.deepsource.com/gh/ivanoats/macroscanner.svg/?label=code+coverage&show_trend=true&token=mtjlN1FCYsQJoU6Gg8G5zuA8)](https://app.deepsource.com/gh/ivanoats/macroscanner/)
 
 MacroScan is a single-user scanner and SQLite food log. Scan a package to
-identify the product or choose **Manual food** to log a label. Scans supply a
-name only in this preview. Enter the nutrition values printed on the package.
+fill the nutrition form from Open Food Facts, or choose **Manual food**.
+Review the match and adjust your portion before saving.
 See [SPEC.md](SPEC.md) for the roadmap.
 
 ## Architecture and design
@@ -18,6 +18,19 @@ card recipes with system light, dark and high contrast preferences. Panda CSS
 generates the styles at build time. Edit `panda.config.ts` and `src/ui/`. The
 generated `styled-system/` directory stays out of version control.
 
+## Scan a package
+
+The scanner and typed lookup fill in the available values. Check the reference
+amount first. A 330 mL can may have values per 100 mL with 330 mL selected
+as your portion. If the serving is unknown, choose your own portion. Missing
+values stay blank. If units conflict or are unclear, choose the correct unit
+from the package before logging.
+
+A scan never saves food automatically. Choose **I checked the package label**
+only after comparing it. Editing nutrition values marks the entry as a manual
+correction and retains the source barcode. Adjusting the portion keeps the
+original source. A second scan asks before replacing an edited form.
+
 ## Log a portion
 
 Select the date, enter the serving size in grams or milliliters and fill in all
@@ -27,7 +40,7 @@ On a second device, open the same server and date and tap **Refresh**. **Copy
 day** fetches the latest entries before preparing a Markdown table.
 
 This first ledger is online and append-only. Editing, deleting, offline storage
-and automatic nutrition lookup come later. If a save times out, retry in the
+and saved product corrections come later. If a save times out, retry in the
 same tab. After a reload, check the day for that entry before adding it again.
 
 ## Run locally

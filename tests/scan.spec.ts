@@ -38,7 +38,7 @@ for (const [bcid, text] of [
       );
       const requests: string[] = [];
       const external: string[] = [];
-      await page.route("**/*", async (route) => {
+      await page.route("**/*", (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== baseURL) {
           external.push(url.host);
@@ -53,6 +53,16 @@ for (const [bcid, text] of [
             name: "Test product",
             brand: "Demo",
             code: body.raw,
+            capturedAt: "2026-05-12T00:00:00.000Z",
+            nutrition: {
+              amount: 100,
+              unit: "g",
+              reference: "per100",
+              values: { kcal: 200, protein: 10, carbs: 25, fat: 0 },
+              label: "1 patty (50 g)",
+              suggestedAmount: 50,
+              conflict: false,
+            },
           },
         });
       });
@@ -63,6 +73,10 @@ for (const [bcid, text] of [
         "application/wasm",
       );
       await expect(page.getByText("Test product")).toBeVisible();
+      await expect(page.getByLabel("Food name")).toHaveValue("Test product");
+      await expect(page.getByLabel("Calories (kcal)")).toHaveValue("200");
+      await expect(page.getByLabel("Quantity")).toHaveValue("50");
+      await expect(page.getByText(/50 g · 100 kcal/)).toBeVisible();
       // ZXing may report UPC-A as an equivalent zero-prefixed EAN-13.
       expect(requests).toEqual([
         (bcid === "upce" ? "042100005264" : text).padStart(14, "0"),

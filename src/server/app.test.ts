@@ -14,7 +14,7 @@ const headers = {
   "x-macroscan": "1",
 };
 function post(request: typeof fetch, code = raw, overrides = {}) {
-  return createApp(origin, request, ledger).request(origin + "/api/lookup", {
+  return createApp(origin, request, ledger).request(`${origin}/api/lookup`, {
     method: "POST",
     headers: { ...headers, ...overrides },
     body: JSON.stringify({ raw: code, format: "UPC_A" }),
@@ -88,4 +88,71 @@ it("does not retry a rate limit", async () => {
     .mockResolvedValue(new Response(null, { status: 429 }));
   expect((await post(request)).status).toBe(503);
   expect(request).toHaveBeenCalledTimes(1);
+});
+it("attributes only unchanged facts to the original lookup", async () => {
+  const app = createApp(
+    origin,
+    () =>
+      Promise.resolve(
+        Response.json({
+          status: 1,
+          product: {
+            code: raw,
+            product_name: "Test",
+            quantity: "400 g",
+            nutriments: {
+              "energy-kcal_100g": 200,
+              proteins_100g: 5,
+              carbohydrates_100g: 10,
+              fat_100g: 2,
+            },
+          },
+        }),
+      ),
+    ledger,
+  );
+  const match = await (
+    await app.request(`${origin}/api/lookup`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ raw, format: "UPC_A" }),
+    })
+  ).json();
+  for (const kcal of [200, 500]) {
+    const id = crypto.randomUUID();
+    const data = {
+      id,
+      key: crypto.randomUUID(),
+      expectedRevision: 0,
+      date: "2026-12-17",
+      capturedAt: new Date().toISOString(),
+      timeZone: "UTC",
+      label: {
+        name: "Test",
+        amount: 100,
+        unit: "g",
+        kcal,
+        protein: 5,
+        carbs: 10,
+        fat: 2,
+        quantity: 0.5,
+        portion: "serving",
+        confirmed: false,
+      },
+      catalog: {
+        code: raw,
+        reference: "per100",
+        capturedAt: match.capturedAt,
+        corrected: false,
+      },
+    };
+    const result = await app.request(`${origin}/api/entries/${id}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify(data),
+    });
+    expect((await result.json()).snapshot.provenance.source).toBe(
+      kcal === 200 ? "openfoodfacts" : "manual",
+    );
+  }
 });

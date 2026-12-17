@@ -2,6 +2,7 @@ import { button, card, fieldInput } from "../../styled-system/recipes";
 import { useState, useEffect, useRef } from "react";
 import {
   macros,
+  sourceName,
   labelSchema,
   resolveServing,
   summary,
@@ -11,6 +12,7 @@ import {
   type Write,
 } from "../domain/ledger.ts";
 
+import type { Product } from "../adapters/off.ts";
 function today() {
   const now = new Date();
   return new Date(now.valueOf() - now.getTimezoneOffset() * 60000)
@@ -42,7 +44,62 @@ const fields = {
   fat: "Fat (g)",
   quantity: "Quantity",
 };
-export function Ledger({ productName }: { productName?: string }) {
+function fromProduct(product: Product) {
+  const n = product.nutrition;
+  const measured = n.reference === "per100" && n.unit;
+  return {
+    ...blank,
+    name: product.name,
+    unit: n.unit ?? "",
+    amount: String(n.amount ?? ""),
+    kcal: String(n.values.kcal ?? ""),
+    protein: String(n.values.protein ?? ""),
+    carbs: String(n.values.carbs ?? ""),
+    fat: String(n.values.fat ?? ""),
+    quantity: measured ? String(n.suggestedAmount ?? 100) : "1",
+    portion: measured || "serving",
+  };
+}
+const macroNames = ["Energy", "Protein", "Carbs", "Fat"];
+function ReplaceLabel({
+  product,
+  replace,
+}: {
+  product: Product;
+  replace: (product: Product) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming)
+    return (
+      <button
+        type="button"
+        className={button({ variant: "secondary" })}
+        onClick={() => setConfirming(true)}
+      >
+        Replace form with {product.name}
+      </button>
+    );
+  return (
+    <div>
+      <p>Discard your edits and use {product.name}?</p>
+      <button
+        type="button"
+        className={button()}
+        onClick={() => setConfirming(false)}
+      >
+        Keep edits
+      </button>
+      <button
+        type="button"
+        className={button({ variant: "secondary" })}
+        onClick={() => replace(product)}
+      >
+        Discard edits
+      </button>
+    </div>
+  );
+}
+export function Ledger({ product }: { product?: Product }) {
   const [date, setDate] = useState(today);
   const [day, setDay] = useState<Day>();
   const [form, setForm] = useState(blank);
@@ -54,6 +111,44 @@ export function Ledger({ productName }: { productName?: string }) {
   const [fallback, setFallback] = useState("");
   const sequence = useRef(0);
   const saving = useRef(false);
+  const [imported, setImported] = useState<Product | null>(null);
+  const locked = busy || Boolean(pending);
+  const initial = useRef(blank);
+  const panel = useRef<HTMLFormElement>(null);
+  function clearImport() {
+    setImported(null);
+    initial.current = blank;
+  }
+  function loadProduct(match: Product) {
+    const draft = fromProduct(match);
+    initial.current = draft;
+    setForm(draft);
+    setImported(match);
+    setEditing(true);
+    requestAnimationFrame(() =>
+      panel.current?.scrollIntoView({ block: "start" }),
+    );
+  }
+  useEffect(() => {
+    if (
+      product?.nutrition &&
+      !saving.current &&
+      !pending &&
+      (!editing || form === initial.current)
+    )
+      loadProduct(product);
+  }, [product]);
+  const referenceAmount =
+    imported?.nutrition.reference === "per100" &&
+    form.unit === initial.current.unit &&
+    form.amount === initial.current.amount
+      ? (imported.nutrition.suggestedAmount ?? 100)
+      : undefined;
+  const corrected =
+    imported &&
+    (
+      ["name", "amount", "unit", "kcal", "protein", "carbs", "fat"] as const
+    ).some((k) => form[k] !== initial.current[k]);
   const label = labelSchema.safeParse({
     ...form,
     ...Object.fromEntries(
@@ -93,6 +188,16 @@ export function Ledger({ productName }: { productName?: string }) {
       capturedAt: new Date().toISOString(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       label: label.data,
+      ...(imported
+        ? {
+            catalog: {
+              code: imported.code,
+              capturedAt: imported.capturedAt,
+              corrected: Boolean(corrected),
+              reference: imported.nutrition.reference,
+            },
+          }
+        : {}),
     };
     setBusy(true);
     setPending(write);
@@ -116,6 +221,7 @@ export function Ledger({ productName }: { productName?: string }) {
       setPending(undefined);
       setEditing(false);
       setForm(blank);
+      clearImport();
       await refresh(date);
     } catch {
       setError(
@@ -154,6 +260,208 @@ export function Ledger({ productName }: { productName?: string }) {
       setBusy(false);
     }
   }
+  function renderServingUnit() {
+    return (
+      <label>
+        Serving unit
+        <select
+          className={fieldInput()}
+          value={form.unit}
+          onChange={(e) =>
+            setForm({
+              ...form,
+              unit: e.target.value,
+              quantity: "1",
+              portion: "serving",
+              confirmed: false,
+            })
+          }
+        >
+          {!form.unit && <option value="">Choose unit</option>}
+          <option value="g">g</option>
+          <option value="ml">mL</option>
+        </select>
+      </label>
+    );
+  }
+  function renderPortionUnit() {
+    return (
+      <label>
+        Portion unit
+        <select
+          className={fieldInput()}
+          value={form.portion}
+          onChange={(e) => setForm({ ...form, portion: e.target.value })}
+        >
+          <option value="serving">
+            {imported?.nutrition.reference === "per100"
+              ? "Reference portions"
+              : "Servings"}
+          </option>
+          {form.unit === "g" ? (
+            ["g", "oz"].map((unit) => <option key={unit}>{unit}</option>)
+          ) : (
+            <option value="ml">mL</option>
+          )}
+        </select>
+      </label>
+    );
+  }
+  function renderLabel() {
+    return (
+      <fieldset disabled={locked}>
+        <legend>Nutrition label</legend>
+        <label>
+          Food name
+          <input
+            className={fieldInput()}
+            required
+            maxLength={180}
+            value={form.name}
+            onChange={(e) =>
+              setForm({ ...form, name: e.target.value, confirmed: false })
+            }
+          />
+        </label>
+        {product && product !== imported && (
+          <ReplaceLabel
+            key={product.capturedAt}
+            product={product}
+            replace={loadProduct}
+          />
+        )}
+        {imported && (
+          <p>
+            {corrected ? "Manual correction" : "Open Food Facts"} ·{" "}
+            {imported.code}
+            {imported.nutrition.label && (
+              <> · Package serving {imported.nutrition.label}</>
+            )}
+            {imported.nutrition.conflict && (
+              <> · Conflicting measurements. Check the package.</>
+            )}
+            {!form.unit && <> Choose grams or milliliters before logging.</>}
+          </p>
+        )}
+        <div className="pair">
+          {numberField("amount")}
+          {renderServingUnit()}
+        </div>
+        <p>
+          {imported?.nutrition.reference === "per100" && form.amount === "100"
+            ? form.unit
+              ? `Catalog values per 100 ${form.unit === "ml" ? "mL" : "g"}. `
+              : "Confirm whether the values are per 100 g or 100 mL. "
+            : "Enter values for one label serving. "}
+          {imported && "Check the label and fill in any blanks."}
+        </p>
+        <div className="pair">
+          {numberField("kcal")}
+          {numberField("protein")}
+          {numberField("carbs")}
+          {numberField("fat")}
+        </div>
+        <label>
+          <input
+            type="checkbox"
+            checked={form.confirmed}
+            onChange={(e) => setForm({ ...form, confirmed: e.target.checked })}
+          />{" "}
+          I checked the package label
+        </label>
+        {renderPortion()}
+      </fieldset>
+    );
+  }
+  function renderPortion() {
+    return (
+      <>
+        <h2>My portion</h2>
+        <div className="pair">
+          {numberField("quantity")}
+          {renderPortionUnit()}
+        </div>
+        {referenceAmount && form.unit && (
+          <small>
+            1× = {referenceAmount} {form.unit === "ml" ? "mL" : "g"}
+          </small>
+        )}
+        <div className="multipliers">
+          {[0.5, 1, 1.5, 2].map((x) => (
+            <button
+              className={button({ variant: "secondary" })}
+              type="button"
+              key={x}
+              onClick={() =>
+                setForm({
+                  ...form,
+                  quantity: referenceAmount
+                    ? String(x * referenceAmount)
+                    : String(x),
+                  portion: referenceAmount ? form.unit : "serving",
+                })
+              }
+            >
+              {x}×
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  }
+  function renderDay(day: Day) {
+    return (
+      <section className={card()}>
+        <div className="row">
+          <strong>Daily totals</strong>
+          <button
+            className={button({ variant: "secondary" })}
+            disabled={locked}
+            onClick={copyDay}
+          >
+            Copy day
+          </button>
+        </div>
+        <dl>
+          {macros(day.totals).map((value, i) => (
+            <div key={macroNames[i]}>
+              <dt>{macroNames[i]}</dt>
+              <dd>
+                {value} <small>{i === 0 ? "kcal" : "g"}</small>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {copy && <small>{copy}</small>}
+        {fallback && (
+          <label>
+            Copy this text
+            <textarea
+              className={fieldInput()}
+              readOnly
+              onFocus={(e) => e.target.select()}
+              value={fallback}
+            />
+          </label>
+        )}
+        {day.entries.map((entry) => (
+          <div className="entry" key={entry.id}>
+            <b>{entry.snapshot.name}</b> · {portionText(entry)}
+            <br />
+            <small>
+              {summary(entry.nutrients)}
+              <br />
+              {sourceName(entry)} ·{" "}
+              {entry.snapshot.provenance.verification === "label_confirmed"
+                ? "Label confirmed"
+                : "Unverified"}
+            </small>
+          </div>
+        ))}
+        {!day.entries.length && <small>No food logged yet.</small>}
+      </section>
+    );
+  }
   function numberField(key: keyof typeof fields) {
     return (
       <label>
@@ -184,7 +492,7 @@ export function Ledger({ productName }: { productName?: string }) {
           className={fieldInput()}
           aria-label="Ledger date"
           type="date"
-          disabled={busy || !!pending}
+          disabled={locked}
           value={date}
           onChange={(e) => {
             if (e.target.value) setDate(e.target.value);
@@ -192,7 +500,7 @@ export function Ledger({ productName }: { productName?: string }) {
         />
         <button
           className={button()}
-          disabled={busy || !!pending}
+          disabled={locked}
           onClick={() =>
             date === today() ? void refresh(date) : setDate(today())
           }
@@ -210,57 +518,7 @@ export function Ledger({ productName }: { productName?: string }) {
           )}
         </p>
       )}
-      {day?.date === date && (
-        <section className={card()}>
-          <div className="row">
-            <strong>Daily totals</strong>
-            <button
-              className={button({ variant: "secondary" })}
-              disabled={busy || !!pending}
-              onClick={copyDay}
-            >
-              Copy day
-            </button>
-          </div>
-          <dl>
-            {macros(day.totals).map((value, i) => (
-              <div key={i}>
-                <dt>{["Energy", "Protein", "Carbs", "Fat"][i]}</dt>
-                <dd>
-                  {value} <small>{i === 0 ? "kcal" : "g"}</small>
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {copy && <small>{copy}</small>}
-          {fallback && (
-            <label>
-              Copy this text
-              <textarea
-                className={fieldInput()}
-                readOnly
-                onFocus={(e) => e.target.select()}
-                value={fallback}
-              />
-            </label>
-          )}
-          {day.entries.map((entry) => (
-            <div className="entry" key={entry.id}>
-              <b>{entry.snapshot.name}</b> · {portionText(entry)}
-              <br />
-              <small>
-                {summary(entry.nutrients)}
-                <br />
-                Manual ·{" "}
-                {entry.snapshot.provenance.verification === "label_confirmed"
-                  ? "Label confirmed"
-                  : "Unverified"}
-              </small>
-            </div>
-          ))}
-          {!day.entries.length && <small>No food logged yet.</small>}
-        </section>
-      )}
+      {day?.date === date && renderDay(day)}
       {!editing ? (
         <div className="row actions">
           <button
@@ -280,118 +538,14 @@ export function Ledger({ productName }: { productName?: string }) {
         </div>
       ) : (
         <form
+          ref={panel}
           className={card()}
           onSubmit={(e) => {
             e.preventDefault();
             void save();
           }}
         >
-          <fieldset disabled={busy || !!pending}>
-            <legend>Nutrition label</legend>
-            <label>
-              Food name
-              <input
-                className={fieldInput()}
-                required
-                maxLength={180}
-                value={form.name}
-                onChange={(e) =>
-                  setForm({ ...form, name: e.target.value, confirmed: false })
-                }
-              />
-            </label>
-            {productName && (
-              <button
-                type="button"
-                className={button({ variant: "secondary" })}
-                onClick={() =>
-                  setForm({ ...form, name: productName, confirmed: false })
-                }
-              >
-                Use {productName}
-              </button>
-            )}
-            <div className="pair">
-              {numberField("amount")}
-              <label>
-                Serving unit
-                <select
-                  className={fieldInput()}
-                  value={form.unit}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      unit: e.target.value,
-                      portion: "serving",
-                      confirmed: false,
-                    })
-                  }
-                >
-                  <option value="g">g</option>
-                  <option value="ml">mL</option>
-                </select>
-              </label>
-            </div>
-            <p>Enter values for one label serving.</p>
-            <div className="pair">
-              {numberField("kcal")}
-              {numberField("protein")}
-              {numberField("carbs")}
-              {numberField("fat")}
-            </div>
-            <label>
-              <input
-                type="checkbox"
-                checked={form.confirmed}
-                onChange={(e) =>
-                  setForm({ ...form, confirmed: e.target.checked })
-                }
-              />{" "}
-              I checked the package label
-            </label>
-            <h2>My portion</h2>
-            <div className="pair">
-              {numberField("quantity")}
-              <label>
-                Portion unit
-                <select
-                  className={fieldInput()}
-                  value={form.portion}
-                  onChange={(e) =>
-                    setForm({ ...form, portion: e.target.value })
-                  }
-                >
-                  <option value="serving">Servings</option>
-                  {form.unit === "g" ? (
-                    <>
-                      <option>g</option>
-                      <option>oz</option>
-                    </>
-                  ) : (
-                    <option value="ml">mL</option>
-                  )}
-                </select>
-              </label>
-            </div>
-            <div className="multipliers">
-              {[0.5, 1, 1.5, 2].map((x) => (
-                <button
-                  className={button({ variant: "secondary" })}
-                  type="button"
-                  key={x}
-                  onClick={() =>
-                    setForm({
-                      ...form,
-                      quantity: String(x),
-                      portion: "serving",
-                    })
-                  }
-                >
-                  {x}×
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          {renderLabel()}
           <p aria-live="polite">
             {preview
               ? portionText(preview) + " · " + summary(preview.nutrients)
@@ -404,10 +558,11 @@ export function Ledger({ productName }: { productName?: string }) {
             <button
               className={button({ variant: "secondary" })}
               type="button"
-              disabled={busy || !!pending}
+              disabled={locked}
               onClick={() => {
                 setEditing(false);
                 setForm(blank);
+                clearImport();
               }}
             >
               Cancel

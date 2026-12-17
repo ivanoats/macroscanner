@@ -9,7 +9,7 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_PATH },
   },
   webServer: {
-    command: "npm start",
+    command: "node tests/server.ts",
     env: { LEDGER_PATH: ":memory:", PORT: "3187", APP_ORIGIN: baseURL },
     url: baseURL,
   },
