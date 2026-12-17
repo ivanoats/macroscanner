@@ -1,7 +1,7 @@
 # MacroScan architecture
 
 MacroScan records portions of packaged food for one person. The diagrams cover
-the working Phase 1 preview. The [specification](../SPEC.md) also describes
+the working Phase 2 preview. The [specification](../SPEC.md) also describes
 future changes. See the [architecture decision log](ADL.md) for the reasons
 behind the current boundaries.
 
@@ -41,7 +41,7 @@ C4Container
     Container(server, "App server", "Node.js and Hono", "Assets and API")
     ContainerDb(db, "Ledger", "SQLite", "Stores entries and retry receipts")
   }
-  System_Ext(off, "Open Food Facts", "Product identity")
+  System_Ext(off, "Open Food Facts", "Product and nutrients")
   Rel(owner, web, "Uses")
   Rel(web, proxy, "Loads assets and calls API", "HTTPS")
   Rel(proxy, server, "Forwards requests", "Loopback HTTP")
@@ -64,7 +64,7 @@ C4Component
   Container_Boundary(api, "Node.js process") {
     Component(routes, "HTTP adapter", "server/app.ts", "Request checks")
     Component(codes, "Barcode rules", "domain/barcode.ts", "GTIN aliases")
-    Component(provider, "Catalog adapter", "adapters/off.ts", "Matches product identity")
+    Component(provider, "Catalog adapter", "adapters/off.ts", "Maps label data")
     Component(store, "Ledger store", "server/ledger.ts", "Save and read")
     Component(domain, "Nutrition rules", "domain/ledger.ts", "Portions")
   }
@@ -76,7 +76,7 @@ C4Component
   Rel(routes, store, "Saves or reads")
   Rel(store, domain, "Computes snapshot or totals")
   Rel(store, db, "Executes SQL")
-  Rel(provider, off, "Fetches identity")
+  Rel(provider, off, "Fetches label")
   UpdateLayoutConfig($c4ShapeInRow="3")
 ```
 

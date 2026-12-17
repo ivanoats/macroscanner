@@ -121,7 +121,7 @@ function App() {
       <div className="layout">
         <div>
           <h1>Food log</h1>
-          <Ledger productName={product?.name} />
+          <Ledger product={product} />
         </div>
         <aside className={card()}>
           <h2>Find a product</h2>

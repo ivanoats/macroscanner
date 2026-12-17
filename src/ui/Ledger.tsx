@@ -2,6 +2,7 @@ import { button, card, fieldInput } from "../../styled-system/recipes";
 import { useState, useEffect, useRef } from "react";
 import {
   macros,
+  sourceName,
   labelSchema,
   resolveServing,
   summary,
@@ -11,6 +12,7 @@ import {
   type Write,
 } from "../domain/ledger.ts";
 
+import type { Product } from "../adapters/off.ts";
 function today() {
   const now = new Date();
   return new Date(now.valueOf() - now.getTimezoneOffset() * 60000)
@@ -42,7 +44,23 @@ const fields = {
   fat: "Fat (g)",
   quantity: "Quantity",
 };
-export function Ledger({ productName }: { productName?: string }) {
+function fromProduct(product: Product) {
+  const n = product.nutrition;
+  const measured = n.reference === "per100" && n.unit;
+  return {
+    ...blank,
+    name: product.name,
+    unit: n.unit ?? "",
+    amount: String(n.amount),
+    kcal: String(n.values.kcal ?? ""),
+    protein: String(n.values.protein ?? ""),
+    carbs: String(n.values.carbs ?? ""),
+    fat: String(n.values.fat ?? ""),
+    quantity: measured ? String(n.suggestedAmount ?? 100) : "1",
+    portion: measured || "serving",
+  };
+}
+export function Ledger({ product }: { product?: Product }) {
   const [date, setDate] = useState(today);
   const [day, setDay] = useState<Day>();
   const [form, setForm] = useState(blank);
@@ -54,6 +72,39 @@ export function Ledger({ productName }: { productName?: string }) {
   const [fallback, setFallback] = useState("");
   const sequence = useRef(0);
   const saving = useRef(false);
+  const [imported, setImported] = useState<Product>();
+  const initial = useRef(blank);
+  const panel = useRef<HTMLFormElement>(null);
+  function loadProduct(match: Product) {
+    const draft = fromProduct(match);
+    initial.current = draft;
+    setForm(draft);
+    setImported(match);
+    setEditing(true);
+    requestAnimationFrame(() =>
+      panel.current?.scrollIntoView({ block: "start" }),
+    );
+  }
+  useEffect(() => {
+    if (
+      product?.nutrition &&
+      !saving.current &&
+      !pending &&
+      (!editing || form === initial.current)
+    )
+      loadProduct(product);
+  }, [product]);
+  const referenceAmount =
+    imported?.nutrition.reference === "per100" &&
+    form.unit === initial.current.unit &&
+    form.amount === initial.current.amount
+      ? (imported.nutrition.suggestedAmount ?? 100)
+      : undefined;
+  const corrected =
+    imported &&
+    (
+      ["name", "amount", "unit", "kcal", "protein", "carbs", "fat"] as const
+    ).some((k) => form[k] !== initial.current[k]);
   const label = labelSchema.safeParse({
     ...form,
     ...Object.fromEntries(
@@ -93,6 +144,16 @@ export function Ledger({ productName }: { productName?: string }) {
       capturedAt: new Date().toISOString(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       label: label.data,
+      ...(imported
+        ? {
+            catalog: {
+              code: imported.code,
+              capturedAt: imported.capturedAt,
+              corrected: !!corrected,
+              reference: imported.nutrition.reference,
+            },
+          }
+        : {}),
     };
     setBusy(true);
     setPending(write);
@@ -116,6 +177,8 @@ export function Ledger({ productName }: { productName?: string }) {
       setPending(undefined);
       setEditing(false);
       setForm(blank);
+      setImported(undefined);
+      initial.current = blank;
       await refresh(date);
     } catch {
       setError(
@@ -251,7 +314,7 @@ export function Ledger({ productName }: { productName?: string }) {
               <small>
                 {summary(entry.nutrients)}
                 <br />
-                Manual ·{" "}
+                {sourceName(entry)} ·{" "}
                 {entry.snapshot.provenance.verification === "label_confirmed"
                   ? "Label confirmed"
                   : "Unverified"}
@@ -280,6 +343,7 @@ export function Ledger({ productName }: { productName?: string }) {
         </div>
       ) : (
         <form
+          ref={panel}
           className={card()}
           onSubmit={(e) => {
             e.preventDefault();
@@ -300,16 +364,29 @@ export function Ledger({ productName }: { productName?: string }) {
                 }
               />
             </label>
-            {productName && (
+            {product?.nutrition && product !== imported && (
               <button
                 type="button"
                 className={button({ variant: "secondary" })}
-                onClick={() =>
-                  setForm({ ...form, name: productName, confirmed: false })
-                }
+                onClick={() => loadProduct(product)}
               >
-                Use {productName}
+                Replace form with {product.name}
               </button>
+            )}
+            {imported && (
+              <p>
+                {corrected ? "Manual correction" : "Open Food Facts"} ·{" "}
+                {imported.code}
+                {imported.nutrition.label && (
+                  <> · Package serving {imported.nutrition.label}</>
+                )}
+                {imported.nutrition.conflict && (
+                  <> · Conflicting measurements. Check the package.</>
+                )}
+                {!form.unit && (
+                  <> Choose grams or milliliters before logging.</>
+                )}
+              </p>
             )}
             <div className="pair">
               {numberField("amount")}
@@ -322,17 +399,29 @@ export function Ledger({ productName }: { productName?: string }) {
                     setForm({
                       ...form,
                       unit: e.target.value,
+                      quantity: "1",
                       portion: "serving",
                       confirmed: false,
                     })
                   }
                 >
+                  {!form.unit && <option value="">Choose unit</option>}
                   <option value="g">g</option>
                   <option value="ml">mL</option>
                 </select>
               </label>
             </div>
-            <p>Enter values for one label serving.</p>
+            <p>
+              {imported?.nutrition.reference === "per100" &&
+              form.amount === "100"
+                ? form.unit
+                  ? "Catalog values per 100 " +
+                    (form.unit === "ml" ? "mL" : "g") +
+                    ". "
+                  : "Confirm whether the values are per 100 g or 100 mL. "
+                : "Enter values for one label serving. "}
+              {imported && "Check the label and fill in any blanks."}
+            </p>
             <div className="pair">
               {numberField("kcal")}
               {numberField("protein")}
@@ -361,7 +450,11 @@ export function Ledger({ productName }: { productName?: string }) {
                     setForm({ ...form, portion: e.target.value })
                   }
                 >
-                  <option value="serving">Servings</option>
+                  <option value="serving">
+                    {imported?.nutrition.reference === "per100"
+                      ? "Reference portions"
+                      : "Servings"}
+                  </option>
                   {form.unit === "g" ? (
                     <>
                       <option>g</option>
@@ -373,6 +466,11 @@ export function Ledger({ productName }: { productName?: string }) {
                 </select>
               </label>
             </div>
+            {referenceAmount && form.unit && (
+              <small>
+                1× = {referenceAmount} {form.unit === "ml" ? "mL" : "g"}
+              </small>
+            )}
             <div className="multipliers">
               {[0.5, 1, 1.5, 2].map((x) => (
                 <button
@@ -382,8 +480,10 @@ export function Ledger({ productName }: { productName?: string }) {
                   onClick={() =>
                     setForm({
                       ...form,
-                      quantity: String(x),
-                      portion: "serving",
+                      quantity: referenceAmount
+                        ? String(x * referenceAmount)
+                        : String(x),
+                      portion: referenceAmount ? form.unit : "serving",
                     })
                   }
                 >
@@ -408,6 +508,8 @@ export function Ledger({ productName }: { productName?: string }) {
               onClick={() => {
                 setEditing(false);
                 setForm(blank);
+                setImported(undefined);
+                initial.current = blank;
               }}
             >
               Cancel

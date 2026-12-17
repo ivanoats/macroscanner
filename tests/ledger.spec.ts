@@ -36,3 +36,82 @@ test("manual label is shared across browser contexts and copied from a fresh rea
   );
   expect(table).toContain("| Total | | 180 | 6.0 | 30.0 | 0.0 | |");
 });
+
+test("an imported drink keeps its volume, portion and provenance through reload", async ({
+  page,
+}) => {
+  await page.route("**/api/lookup", (route) =>
+    route.fulfill({
+      json: {
+        status: "found",
+        name: "Drink",
+        code: "5449000000996",
+        brand: "Sample",
+        capturedAt: "2026-05-12T00:00:00.000Z",
+        nutrition: {
+          amount: 100,
+          unit: "ml",
+          reference: "per100",
+          values: { kcal: 44, protein: 0, carbs: 11, fat: 0 },
+          label: "1 can (330 ml)",
+          suggestedAmount: 330,
+          conflict: false,
+        },
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-05-10");
+  await page.getByLabel("Barcode number").fill("5449000000996");
+  await page.getByText("Look up").click();
+  await expect(page.getByLabel("Serving unit")).toHaveValue("ml");
+  await expect(page.getByText(/330 mL · 145 kcal/)).toBeVisible();
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await page.getByText("0.5×").click();
+  await expect(page.getByText(/165 mL · 73 kcal/)).toBeVisible();
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toContainText(
+    "Open Food Facts · Unverified",
+  );
+  await page.reload();
+  await page.getByLabel("Ledger date").fill("2026-05-10");
+  await expect(page.locator(".entry")).toContainText("165 mL");
+});
+test("partial matches require review and cannot overwrite an edit", async ({
+  page,
+}) => {
+  let i = 0;
+  await page.route("**/api/lookup", (route) =>
+    route.fulfill({
+      json: {
+        status: "found",
+        name: ++i === 1 ? "First" : "Second",
+        code: "3017620422003",
+        brand: "Sample",
+        capturedAt: "2026-05-12T00:00:00.000Z",
+        nutrition: {
+          amount: 100,
+          reference: "per100",
+          values: { kcal: 539, carbs: 57.5, fat: 30.9 },
+          label: "",
+          conflict: true,
+        },
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-05-11");
+  await page.getByLabel("Barcode number").fill("3017620422003");
+  await page.getByText("Look up").click();
+  await expect(page.getByLabel("Protein (g)")).toHaveValue("");
+  await page.getByLabel("Protein (g)").fill("6.3");
+  await expect(page.getByText("Log item")).toBeDisabled();
+  await page.getByLabel("Serving unit").selectOption("g");
+  await page.getByText("Look up").click();
+  await expect(page.getByText("Replace form with Second")).toBeVisible();
+  await expect(page.getByLabel("Food name")).toHaveValue("First");
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toContainText(
+    "Manual (edited from OFF)",
+  );
+});

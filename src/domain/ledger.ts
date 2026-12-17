@@ -38,6 +38,14 @@ export const writeSchema = z.strictObject({
       }
     }),
   label: labelSchema,
+  catalog: z
+    .strictObject({
+      code: z.string().regex(/^(?:[0-9]{8}|[0-9]{12,13})$/),
+      capturedAt: z.iso.datetime(),
+      corrected: z.boolean(),
+      reference: z.enum(["serving", "per100"]),
+    })
+    .optional(),
 });
 type Label = z.infer<typeof labelSchema>;
 export type Write = z.infer<typeof writeSchema>;
@@ -86,7 +94,14 @@ export function createEntry(w: Write) {
         { id: "label", measure, label: "Label serving", isDefault: true },
       ],
       provenance: {
-        source: "manual",
+        source: w.catalog && !w.catalog.corrected ? "openfoodfacts" : "manual",
+        ...(w.catalog
+          ? {
+              externalRef: w.catalog.code,
+              lookupAt: w.catalog.capturedAt,
+              reference: w.catalog.reference,
+            }
+          : {}),
         verification,
         capturedAt,
         ...(v.confirmed ? { verifiedAt: capturedAt } : {}),
@@ -130,6 +145,14 @@ export function portionText({ resolved }: Pick<Entry, "resolved">) {
     (resolved.unit === "ml" ? "mL" : "g")
   );
 }
+export function sourceName(entry: Entry) {
+  const p = entry.snapshot.provenance;
+  return p.source === "openfoodfacts"
+    ? "Open Food Facts"
+    : p.externalRef
+      ? "Manual (edited from OFF)"
+      : "Manual";
+}
 export function markdown(day: Day) {
   const rows = day.entries.map((e) => {
     const name = e.snapshot.name
@@ -146,7 +169,7 @@ export function markdown(day: Day) {
         name,
         portionText(e),
         ...macros(e.nutrients),
-        "Manual, " + verified,
+        sourceName(e) + ", " + verified,
       ].join(" | ") +
       " |"
     );
