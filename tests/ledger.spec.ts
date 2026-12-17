@@ -26,6 +26,21 @@ test("manual label is shared across browser contexts and copied from a fresh rea
   await second.goto("/");
   await second.getByLabel("Ledger date").fill("2026-05-12");
   await expect(second.locator(".entry")).toContainText("180 kcal");
+  await second.getByText("Manual food").click();
+  for (const [field, value] of Object.entries({
+    "Food name": "Second device",
+    "Serving size": "70",
+    "Calories (kcal)": "55",
+    "Protein (g)": "2",
+    "Carbs (g)": "8",
+    "Fat (g)": "1",
+  })) {
+    await second.getByLabel(field, { exact: true }).fill(value);
+  }
+  await second.getByText("0.5×").click();
+  await second.getByText("Log item").click();
+  await expect(second.locator(".entry").last()).toContainText("28 kcal");
+  await expect(page.locator(".entry")).toHaveCount(1);
   await second.close();
   await page.bringToFront();
   await page.getByText("Copy day").click();
@@ -34,7 +49,8 @@ test("manual label is shared across browser contexts and copied from a fresh rea
   expect(table).toContain(
     "Toast \\| jam | 60 g | 180 | 6.0 | 30.0 | 0.0 | Manual, label confirmed",
   );
-  expect(table).toContain("| Total | | 180 | 6.0 | 30.0 | 0.0 | |");
+  expect(table).toContain("Second device | 35 g | 28 | 1.0 | 4.0 | 0.5");
+  expect(table).toContain("| Total | | 208 | 7.0 | 34.0 | 0.5 | |");
 });
 
 test("an imported drink keeps its volume, portion and provenance through reload", async ({

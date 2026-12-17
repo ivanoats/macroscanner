@@ -63,7 +63,9 @@ export function resolveServing(v: Label) {
     v.portion === "serving" ? v.amount : v.portion === "oz" ? 28.349523125 : 1;
   const resolved = { amount: v.quantity * factor, unit: v.unit };
   const per100 = scale(v, 100 / v.amount);
-  return { resolved, per100, nutrients: scale(per100, resolved.amount / 100) };
+  const multiplier =
+    v.portion === "serving" ? v.quantity : resolved.amount / v.amount;
+  return { resolved, per100, nutrients: scale(v, multiplier) };
 }
 export function createEntry(w: Write) {
   const { id, date, capturedAt, timeZone, label: v } = w;

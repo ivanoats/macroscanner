@@ -99,3 +99,19 @@ it("distinguishes incompatible units, missing fields and real zeros", () => {
       .nutrients.kcal,
   ).toBeCloseTo(1);
 });
+it("scales from the original label at a half-calorie boundary", () => {
+  for (const [portion, quantity] of [
+    ["serving", 0.5],
+    ["g", 35],
+  ] as const) {
+    expect(
+      resolveServing({
+        ...input.label,
+        kcal: 55,
+        amount: 70,
+        portion,
+        quantity,
+      }).nutrients.kcal,
+    ).toBe(27.5);
+  }
+});
