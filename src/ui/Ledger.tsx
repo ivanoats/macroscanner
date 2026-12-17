@@ -1,5 +1,7 @@
+import { button, card, fieldInput } from "../../styled-system/recipes";
 import { useState, useEffect, useRef } from "react";
 import {
+  macros,
   labelSchema,
   resolveServing,
   summary,
@@ -157,6 +159,7 @@ export function Ledger({ productName }: { productName?: string }) {
       <label>
         {fields[key]}
         <input
+          className={fieldInput()}
           required
           type="number"
           step="any"
@@ -178,6 +181,7 @@ export function Ledger({ productName }: { productName?: string }) {
     <>
       <div className="row date">
         <input
+          className={fieldInput()}
           aria-label="Ledger date"
           type="date"
           disabled={busy || !!pending}
@@ -187,6 +191,7 @@ export function Ledger({ productName }: { productName?: string }) {
           }}
         />
         <button
+          className={button()}
           disabled={busy || !!pending}
           onClick={() =>
             date === today() ? void refresh(date) : setDate(today())
@@ -198,27 +203,41 @@ export function Ledger({ productName }: { productName?: string }) {
       {error && (
         <p role="alert">
           {error}{" "}
-          {!pending && <button onClick={() => refresh(date)}>Refresh</button>}
+          {!pending && (
+            <button className={button()} onClick={() => refresh(date)}>
+              Refresh
+            </button>
+          )}
         </p>
       )}
       {day?.date === date && (
-        <section>
+        <section className={card()}>
           <div className="row">
             <strong>Daily totals</strong>
             <button
-              className="quiet"
+              className={button({ variant: "secondary" })}
               disabled={busy || !!pending}
               onClick={copyDay}
             >
               Copy day
             </button>
           </div>
-          <p>{summary(day.totals)}</p>
+          <dl>
+            {macros(day.totals).map((value, i) => (
+              <div key={i}>
+                <dt>{["Energy", "Protein", "Carbs", "Fat"][i]}</dt>
+                <dd>
+                  {value} <small>{i === 0 ? "kcal" : "g"}</small>
+                </dd>
+              </div>
+            ))}
+          </dl>
           {copy && <small>{copy}</small>}
           {fallback && (
             <label>
               Copy this text
               <textarea
+                className={fieldInput()}
                 readOnly
                 onFocus={(e) => e.target.select()}
                 value={fallback}
@@ -244,11 +263,15 @@ export function Ledger({ productName }: { productName?: string }) {
       )}
       {!editing ? (
         <div className="row actions">
-          <button disabled={busy} onClick={() => setEditing(true)}>
+          <button
+            className={button()}
+            disabled={busy}
+            onClick={() => setEditing(true)}
+          >
             Manual food
           </button>
           <button
-            className="quiet"
+            className={button({ variant: "secondary" })}
             disabled={busy}
             onClick={() => refresh(date)}
           >
@@ -257,6 +280,7 @@ export function Ledger({ productName }: { productName?: string }) {
         </div>
       ) : (
         <form
+          className={card()}
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -267,6 +291,7 @@ export function Ledger({ productName }: { productName?: string }) {
             <label>
               Food name
               <input
+                className={fieldInput()}
                 required
                 maxLength={180}
                 value={form.name}
@@ -278,7 +303,7 @@ export function Ledger({ productName }: { productName?: string }) {
             {productName && (
               <button
                 type="button"
-                className="quiet"
+                className={button({ variant: "secondary" })}
                 onClick={() =>
                   setForm({ ...form, name: productName, confirmed: false })
                 }
@@ -291,6 +316,7 @@ export function Ledger({ productName }: { productName?: string }) {
               <label>
                 Serving unit
                 <select
+                  className={fieldInput()}
                   value={form.unit}
                   onChange={(e) =>
                     setForm({
@@ -329,6 +355,7 @@ export function Ledger({ productName }: { productName?: string }) {
               <label>
                 Portion unit
                 <select
+                  className={fieldInput()}
                   value={form.portion}
                   onChange={(e) =>
                     setForm({ ...form, portion: e.target.value })
@@ -346,10 +373,10 @@ export function Ledger({ productName }: { productName?: string }) {
                 </select>
               </label>
             </div>
-            <div className="row">
+            <div className="multipliers">
               {[0.5, 1, 1.5, 2].map((x) => (
                 <button
-                  className="quiet"
+                  className={button({ variant: "secondary" })}
                   type="button"
                   key={x}
                   onClick={() =>
@@ -371,11 +398,11 @@ export function Ledger({ productName }: { productName?: string }) {
               : "Enter all values and a positive serving size and quantity."}
           </p>
           <div className="row">
-            <button disabled={!preview || busy}>
+            <button className={button()} disabled={!preview || busy}>
               {pending ? "Retry save" : "Log item"}
             </button>
             <button
-              className="quiet"
+              className={button({ variant: "secondary" })}
               type="button"
               disabled={busy || !!pending}
               onClick={() => {

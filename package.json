@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run src",
     "test:e2e": "playwright test",
-    "migrate": "node src/server/migrate.ts"
+    "migrate": "node src/server/migrate.ts",
+    "pretypecheck": "panda codegen",
+    "prebuild": "panda codegen && panda cssgen -m -o styled-system/verdant.css"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
@@ -23,7 +25,10 @@
     "zxing-wasm": "^3.1.9"
   },
   "devDependencies": {
+    "@pandacss/dev": "^2.7.0",
+    "@pandacss/preset-base": "^2.7.0",
     "@playwright/test": "^1.66.0",
+    "@sustainablewebsites/verdant-design": "^0.1.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

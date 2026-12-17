@@ -1,8 +1,10 @@
+import { button, card, fieldInput } from "../../styled-system/recipes";
 import { Ledger } from "./Ledger.tsx";
 import { createRoot } from "react-dom/client";
 import { useRef, useState, useEffect } from "react";
 import { barcode, type Barcode } from "../domain/barcode.ts";
 import type { Result } from "../adapters/off.ts";
+import "../../styled-system/verdant.css";
 import "./style.css";
 
 function App() {
@@ -99,77 +101,98 @@ function App() {
   return (
     <>
       <header>
-        <strong>MacroScan</strong>
-        <small>Food ledger</small>
+        <strong>
+          <svg
+            aria-hidden="true"
+            width="30"
+            height="30"
+            viewBox="0 0 32 32"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          >
+            <path d="M3 10V4h6m14 0h6v6m0 12v6h-6M9 28H3v-6M9 11v10m4-10v10m6-10v10m4-10v10" />
+            <path d="M15 11v10" />
+          </svg>
+          MacroScan
+        </strong>
       </header>
-      <h1>Food log</h1>
-      <Ledger productName={product?.name} />
-      <h2>Find a product</h2>
-      <p>Scan the barcode on a package or enter its digits.</p>
-      <section>
-        <div className="view">
-          <video ref={video} playsInline muted hidden={!active} />
-          {!active && <div className="bars" aria-hidden="true" />}
+      <div className="layout">
+        <div>
+          <h1>Food log</h1>
+          <Ledger productName={product?.name} />
         </div>
-        <button onClick={active ? cancel : start}>
-          {active ? "Cancel scan" : "Scan barcode"}
-        </button>
-      </section>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void lookup(
-            barcode(
-              raw,
-              length === 8 ? eight : length === 12 ? "UPC_A" : "EAN_13",
-            ),
-          );
-        }}
-      >
-        <label htmlFor="code">Barcode number</label>
-        <div className="row">
-          <input
-            id="code"
-            inputMode="numeric"
-            autoComplete="off"
-            value={raw}
-            placeholder="8, 12 or 13 digits"
-            required
-            onChange={(e) => {
-              cancel();
-              setProduct(undefined);
-              setRaw(e.target.value);
-              setEight("");
-            }}
-          />
-          <button>Look up</button>
-        </div>
-        {length === 8 && (
-          <select
-            aria-label="Barcode format"
-            required
-            value={eight}
-            onChange={(e) => {
-              cancel();
-              setEight(e.target.value);
-              setProduct(undefined);
+        <aside className={card()}>
+          <h2>Find a product</h2>
+          <p>Scan the barcode on a package or enter its digits.</p>
+          <div className="camera">
+            <div className="view" hidden={!active}>
+              <video ref={video} playsInline muted hidden={!active} />
+            </div>
+            <button className={button()} onClick={active ? cancel : start}>
+              {active ? "Cancel scan" : "Scan barcode"}
+            </button>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void lookup(
+                barcode(
+                  raw,
+                  length === 8 ? eight : length === 12 ? "UPC_A" : "EAN_13",
+                ),
+              );
             }}
           >
-            <option value="">Choose format</option>
-            <option value="EAN_8">EAN-8</option>
-            <option value="UPC_E">UPC-E</option>
-          </select>
-        )}
-      </form>
-      <div role="status">
-        {message}
-        {product && (
-          <article>
-            <small>Open Food Facts · Unverified</small>
-            <h2>{product.name}</h2>
-            {product.brand} · {product.code}
-          </article>
-        )}
+            <label htmlFor="code">Barcode number</label>
+            <div className="row">
+              <input
+                className={fieldInput()}
+                id="code"
+                inputMode="numeric"
+                autoComplete="off"
+                value={raw}
+                placeholder="8, 12 or 13 digits"
+                required
+                onChange={(e) => {
+                  cancel();
+                  setProduct(undefined);
+                  setRaw(e.target.value);
+                  setEight("");
+                }}
+              />
+              <button className={button()}>Look up</button>
+            </div>
+            {length === 8 && (
+              <select
+                className={fieldInput()}
+                aria-label="Barcode format"
+                required
+                value={eight}
+                onChange={(e) => {
+                  cancel();
+                  setEight(e.target.value);
+                  setProduct(undefined);
+                }}
+              >
+                <option value="">Choose format</option>
+                <option value="EAN_8">EAN-8</option>
+                <option value="UPC_E">UPC-E</option>
+              </select>
+            )}
+          </form>
+          <div role="status">
+            {message}
+            {product && (
+              <article className={card()}>
+                <small>Open Food Facts · Unverified</small>
+                <h2>{product.name}</h2>
+                {product.brand} · {product.code}
+              </article>
+            )}
+          </div>
+        </aside>
       </div>
       <footer>
         Camera images stay on this device. Product lookups send barcode numbers
