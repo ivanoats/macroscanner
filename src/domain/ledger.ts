@@ -47,6 +47,19 @@ export const writeSchema = z.strictObject({
     })
     .optional(),
 });
+export const repeatSchema = writeSchema
+  .omit({ label: true, catalog: true })
+  .extend({
+    repeatOf: z.uuid(),
+    sourceRevision: z.literal(1),
+  });
+export const undoSchema = z.strictObject({
+  id: z.uuid(),
+  key: z.uuid(),
+  expectedRevision: z.literal(1),
+});
+export type Repeat = z.infer<typeof repeatSchema>;
+export type Undo = z.infer<typeof undoSchema>;
 type Label = z.infer<typeof labelSchema>;
 export type Write = z.infer<typeof writeSchema>;
 type Nutrients = Pick<Label, "kcal" | "protein" | "carbs" | "fat">;
@@ -77,7 +90,7 @@ export function createEntry(w: Write, matchesCatalog = false) {
     date,
     capturedAt,
     timeZone,
-    revision: 1,
+    revision: 1 as const,
     resolved,
     nutrients,
     portion: {
@@ -114,7 +127,7 @@ export function createEntry(w: Write, matchesCatalog = false) {
     },
   };
 }
-export type Entry = ReturnType<typeof createEntry>;
+export type Entry = ReturnType<typeof createEntry> & { repeatOf?: string };
 export function total(entries: Entry[]) {
   const result = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
   for (const { nutrients } of entries) {

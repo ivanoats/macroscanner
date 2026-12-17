@@ -14,6 +14,8 @@ import {
 vi.mock("../adapters/scanner.ts", () => ({ scan: vi.fn() }));
 const lookup = vi.fn();
 const save = vi.fn();
+const remove = vi.fn();
+const recent = vi.fn();
 const code = "3017620422003";
 const item = {
   status: "found",
@@ -31,15 +33,30 @@ const item = {
 };
 beforeEach(() => {
   const entries: Entry[] = [];
+  recent.mockImplementation(() => Promise.resolve(Response.json(entries)));
   Element.prototype.scrollIntoView = vi.fn();
   lookup.mockImplementation(() => Promise.resolve(Response.json(item)));
+  remove.mockImplementation((body: string) => {
+    const index = entries.findIndex(
+      (entry) => entry.id === JSON.parse(body).id,
+    );
+    if (index < 0) return Promise.resolve(new Response(null, { status: 409 }));
+    entries.splice(index, 1);
+    return Promise.resolve(Response.json({ status: "deleted", revision: 2 }));
+  });
   save.mockImplementation((body: string) => {
-    const entry = createEntry(JSON.parse(body) as Write);
+    const data = JSON.parse(body);
+    const source = entries.find((entry) => entry.id === data.repeatOf);
+    const entry = source
+      ? { ...source, id: data.id, date: data.date, repeatOf: source.id }
+      : createEntry(data as Write);
     entries.push(entry);
     return Promise.resolve(Response.json(entry));
   });
   vi.stubGlobal("fetch", (url: string, opts?: RequestInit) => {
     if (url === "/api/lookup") return lookup();
+    if (url === "/api/recent") return recent();
+    if (opts?.method === "DELETE") return remove(opts.body);
     if (opts?.method === "PUT") return save(opts.body);
     const date = url.split("/").pop();
     const selected = entries.filter((entry) => entry.date === date);
@@ -200,4 +217,66 @@ it("keeps a visible scan active and cancels it when the page is hidden", async (
   } finally {
     hidden.mockRestore();
   }
+});
+it("retries undo with the same receipt and restores the prior total", async () => {
+  search();
+  await screen.findByDisplayValue("Spread");
+  click("Log item");
+  await screen.findByRole("button", { name: "Repeat Spread, 25 g" });
+  click("Repeat Spread, 25 g");
+  await screen.findByText("Undo repeat");
+  expect(save).toHaveBeenCalledTimes(2);
+  const original = JSON.parse(save.mock.calls[0][0]);
+  const repeat = JSON.parse(save.mock.calls[1][0]);
+  expect(repeat.repeatOf).toBe(original.id);
+  expect(repeat.id).not.toBe(original.id);
+  expect(repeat.key).not.toBe(original.key);
+  remove.mockRejectedValueOnce(new Error("offline"));
+  click("Undo repeat");
+  await screen.findByText(/Undo not confirmed/);
+  click("Retry undo");
+  await screen.findByText("Repeat undone.");
+  await screen.findByText("Daily totals");
+  expect(remove.mock.calls[1]).toEqual(remove.mock.calls[0]);
+  expect(screen.queryByText("Undo repeat")).toBeNull();
+  expect(document.querySelector("dd")?.textContent).toContain("125 kcal");
+});
+
+it("recovers from a failed recent list and expands longer lists", async () => {
+  await screen.findByText("No food logged yet.");
+  await vi.waitFor(() => expect(recent).toHaveBeenCalled());
+  recent.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  click("Refresh");
+  await screen.findByText(/Recents unavailable/);
+  const foods = ["Bread", "Milk", "Yogurt", "Pasta"].map((name) =>
+    createEntry({
+      id: crypto.randomUUID(),
+      key: crypto.randomUUID(),
+      expectedRevision: 0,
+      date: "2026-03-08",
+      capturedAt: item.capturedAt,
+      timeZone: "UTC",
+      label: {
+        name,
+        amount: 100,
+        unit: "g",
+        ...item.nutrition.values,
+        portion: "serving",
+        quantity: 1,
+        confirmed: true,
+      },
+    }),
+  );
+  recent.mockResolvedValueOnce(Response.json(foods));
+  click("Refresh");
+  await screen.findByText("Bread");
+  expect(screen.queryByText("Pasta")).toBeNull();
+  click("Show all recent foods");
+  screen.getByText("Pasta");
+  click("Show fewer");
+  expect(screen.queryByText("Pasta")).toBeNull();
+  save.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  click("Repeat Bread, 100 g");
+  await screen.findByText(/entry changed/);
+  expect(screen.queryByText("Retry save")).toBeNull();
 });

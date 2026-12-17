@@ -1,5 +1,6 @@
-import { it, expect } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { it, expect, vi } from "vitest";
+import { mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "./app.ts";
@@ -113,5 +114,198 @@ it("scales from the original label at a half-calorie boundary", () => {
         quantity,
       }).nutrients.kcal,
     ).toBe(27.5);
+  }
+});
+
+it("repeats the original snapshot once per intent, then tombstones only the chosen repeat", async () => {
+  const ledger = openLedger(":memory:");
+  const origin = "http://127.0.0.1:3001";
+  const provider = vi.fn();
+  const app = createApp(origin, provider, ledger);
+  const headers = {
+    host: new URL(origin).host,
+    origin,
+    "content-type": "application/json",
+    "x-macroscan": "1",
+  };
+  const mutate = <T extends { id: string }>(data: T, method = "PUT") =>
+    app.request(`${origin}/api/entries/${data.id}`, {
+      headers,
+      method,
+      body: JSON.stringify(data),
+    });
+  const recent = async () =>
+    (await app.request(`${origin}/api/recent`, { headers })).json();
+  try {
+    const original = ledger.save(
+      {
+        ...input,
+        label: { ...input.label, confirmed: true, quantity: 1.5 },
+        catalog: {
+          code: "041303001233",
+          capturedAt: input.capturedAt,
+          corrected: false,
+          reference: "serving",
+        },
+      },
+      true,
+    );
+    const repeat = {
+      id: crypto.randomUUID(),
+      key: crypto.randomUUID(),
+      date: "2026-03-09",
+      timeZone: "UTC",
+      capturedAt: "2026-03-09T13:00:00.000Z",
+      expectedRevision: 0,
+      repeatOf: input.id,
+      sourceRevision: 1,
+    };
+    const first = await (await mutate(repeat)).json();
+    expect(first).toEqual({
+      ...original,
+      repeatOf: input.id,
+      id: repeat.id,
+      date: repeat.date,
+      timeZone: "UTC",
+      capturedAt: repeat.capturedAt,
+    });
+    expect(await (await mutate(repeat)).json()).toEqual(first);
+    expect((await mutate({ ...repeat, date: input.date })).status).toBe(409);
+    const second = {
+      ...repeat,
+      id: crypto.randomUUID(),
+      key: crypto.randomUUID(),
+    };
+    const next = await (await mutate(second)).json();
+    expect(await recent()).toEqual([next]);
+    expect(ledger.day(repeat.date).entries).toEqual([first, next]);
+    const undo = {
+      id: repeat.id,
+      key: crypto.randomUUID(),
+      expectedRevision: 1,
+    };
+    const stale = { ...undo, expectedRevision: 0 };
+    expect((await mutate(stale, "DELETE")).status).toBe(400);
+    expect((await mutate(undo, "DELETE")).status).toBe(200);
+    expect((await mutate(undo, "DELETE")).status).toBe(200);
+    expect((await mutate({ ...undo, id: second.id }, "DELETE")).status).toBe(
+      409,
+    );
+    expect((await mutate(repeat)).status).toBe(200);
+    expect(ledger.day(repeat.date)).toEqual({
+      date: repeat.date,
+      entries: [next],
+      totals: next.nutrients,
+      revision: 3,
+    });
+    const fromDeleted = {
+      ...second,
+      id: crypto.randomUUID(),
+      key: crypto.randomUUID(),
+      repeatOf: repeat.id,
+    };
+    expect((await mutate(fromDeleted)).status).toBe(409);
+    expect(ledger.day(input.date).entries).toEqual([original]);
+    expect(provider).not.toHaveBeenCalled();
+  } finally {
+    ledger.close();
+  }
+});
+
+it("backs up a v1 ledger before migrating and preserves receipts across restart", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-"));
+  const path = join(dir, "ledger.db");
+  try {
+    const old = new DatabaseSync(path);
+    old.exec(
+      "CREATE TABLE entries (id TEXT PRIMARY KEY,day TEXT NOT NULL,snapshot TEXT NOT NULL,mutation_key TEXT UNIQUE NOT NULL,request TEXT NOT NULL) STRICT; PRAGMA user_version=1;",
+    );
+    const original = createEntry(input);
+    old
+      .prepare("INSERT INTO entries VALUES (?,?,?,?,?)")
+      .run(
+        input.id,
+        input.date,
+        JSON.stringify(original),
+        input.key,
+        JSON.stringify(input),
+      );
+    old.close();
+    const ledger = openLedger(path);
+    const deletion = {
+      id: input.id,
+      key: crypto.randomUUID(),
+      expectedRevision: 1 as const,
+    };
+    try {
+      expect(ledger.recent()).toEqual([original]);
+      expect(ledger.undo(deletion)).toBe(true);
+    } finally {
+      ledger.close();
+    }
+    const reopened = openLedger(path);
+    try {
+      expect(reopened.undo(deletion)).toBe(true);
+      expect(reopened.save(input)).toEqual(original);
+      expect(reopened.recent()).toEqual([]);
+      expect(reopened.day(input.date).revision).toBe(2);
+    } finally {
+      reopened.close();
+    }
+    const copies = readdirSync(dir).filter((file) =>
+      file.startsWith("ledger.db.v1-"),
+    );
+    expect(copies).toHaveLength(1);
+    const backup = new DatabaseSync(join(dir, copies[0]), { readOnly: true });
+    try {
+      expect(backup.prepare("PRAGMA user_version").get()?.user_version).toBe(1);
+      expect(
+        backup.prepare("PRAGMA integrity_check").get()?.integrity_check,
+      ).toBe("ok");
+      expect(
+        backup.prepare("SELECT snapshot FROM entries").get()?.snapshot,
+      ).toBe(JSON.stringify(original));
+    } finally {
+      backup.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+it("keeps the latest portion per barcode alias or distinct manual label", () => {
+  const ledger = openLedger(":memory:");
+  function add(quantity: number, kcal: number, code?: string) {
+    return ledger.save({
+      ...input,
+      id: crypto.randomUUID(),
+      key: crypto.randomUUID(),
+      label: { ...input.label, quantity, kcal },
+      catalog: code
+        ? {
+            code,
+            capturedAt: input.capturedAt,
+            corrected: false,
+            reference: "per100",
+          }
+        : undefined,
+    });
+  }
+  try {
+    add(1, 100);
+    const latest = add(2, 100);
+    const other = add(1, 120);
+    const upc = add(1, 130, "041303001233");
+    const ean = add(3, 130, "0041303001233");
+    expect(ledger.recent()).toEqual([ean, other, latest]);
+    if (!ean) throw new Error("Expected a saved alias");
+    ledger.undo({ key: crypto.randomUUID(), id: ean.id, expectedRevision: 1 });
+    expect(ledger.recent()).toEqual([upc, other, latest]);
+    for (let index = 0; index < 10; index++) add(1, index);
+    expect(ledger.recent().map((entry) => entry.nutrients.kcal)).toEqual([
+      9, 8, 7, 6, 5, 4, 3, 2,
+    ]);
+  } finally {
+    ledger.close();
   }
 });
