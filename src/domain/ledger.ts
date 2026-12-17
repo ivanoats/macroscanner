@@ -176,7 +176,7 @@ export function markdown(day: Day) {
     const name = e.snapshot.name
       .replace(/\\/g, "\\\\")
       .replace(/\|/g, "\\|")
-      .replace(/[\r\n]+/g, " ");
+      .replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
     const verified =
       e.snapshot.provenance.verification === "label_confirmed"
         ? "label confirmed"

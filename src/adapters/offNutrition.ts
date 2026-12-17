@@ -37,7 +37,9 @@ function nutrients(product: Fields) {
 }
 function measurements(product: Fields) {
   const label =
-    typeof product.serving_size === "string" ? product.serving_size.trim() : "";
+    typeof product.serving_size === "string"
+      ? product.serving_size.trim().slice(0, 200)
+      : "";
   const matches = [
     ...label.matchAll(/(?:^|[\s(])(\d+(?:[.,]\d+)?)\s*(g|ml)\b/gi),
   ];

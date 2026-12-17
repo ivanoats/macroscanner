@@ -156,3 +156,21 @@ it("attributes only unchanged facts to the original lookup", async () => {
     );
   }
 });
+it("sends CSP and hardening headers on API, static and rejected responses", async () => {
+  const app = createApp(origin, vi.fn(), ledger);
+  const responses = [
+    await app.request(`${origin}/api/recent`, { headers }),
+    await app.request(`${origin}/`, { headers }),
+    await app.request(`${origin}/api/recent`, {
+      headers: { ...headers, host: "evil.example" },
+    }),
+  ];
+  for (const response of responses) {
+    const csp = response.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  }
+  expect(responses[2].status).toBe(403);
+});
