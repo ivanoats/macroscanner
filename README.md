@@ -52,9 +52,23 @@ visible initially. Until there is a product catalog, the app groups by
 zero-padded barcode or, for manual labels, by name and original label facts.
 It does not check the provider for changes when repeating.
 
-This is the first part of Phase 3. General edits, targets, incremental
-export and full backup recovery are still planned. Logging requires a
-connection to the server.
+## Edit a logged portion
+
+Tap **Edit** on a logged item to change the quantity, unit or ledger date.
+Check the preview and tap **Save changes**. The ledger opens the destination
+day. Calculations use the original saved label. The food, verification,
+source and capture time stay unchanged. **Cancel** discards an unsaved draft.
+
+**Undo edit** restores the previous portion and date as a new revision.
+It applies to the last edit in the current tab until reload, provided that
+revision is still current. **Undo repeat** removes the repeated entry itself.
+
+If another device changed the item, compare your draft with the current
+entry, then refresh before editing again. If a response is lost, use
+**Retry edit** in the same tab. It reuses the original request.
+
+Replacing a food, targets, incremental export and full backup recovery are
+still planned. Logging and editing require a connection to the server.
 
 ## Run locally
 
@@ -73,10 +87,11 @@ served `dist/` directory and out of Git. Set `LEDGER_PATH` to change the
 database location. Anyone who can reach this service can read and change
 entries, so restrict access before sharing the URL.
 
-On first opening a version 1 database, this branch creates a consistent
-`.v1-<timestamp>.db` copy alongside the ledger before migrating to version 2.
-Keep the copy private. Older builds cannot open version 2. Rolling back to
-the copy would omit all subsequent writes.
+On first opening a version 1 or 2 database, the server creates a private
+`.v1-<uuid>.db` or `.v2-<uuid>.db` backup alongside it before migrating to
+version 3. SQLite stores edits as separate revisions and retains original
+entries and deletion receipts. Older builds cannot open version 3.
+Rolling back to the backup would omit all subsequent writes.
 
 Open [the local preview](http://127.0.0.1:3001). Use this exact origin. Try
 typing `3017620422003` or allow the camera and scan a package. Rebuild after

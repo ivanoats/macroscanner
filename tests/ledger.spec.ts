@@ -159,3 +159,72 @@ test("repeat survives a lost acknowledgment and undo leaves the original day int
   await page.getByLabel("Ledger date").fill("2026-10-31");
   await expect(page.locator(".entry")).toContainText("270 kcal");
 });
+
+test("an edit moves one entry, survives a lost response, and protects another device's draft", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const original = "2026-03-08";
+  const destination = "2026-11-02";
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill(original);
+  await page.getByLabel("Barcode number").fill("5449000000996");
+  await page.getByText("Look up").click();
+  await page.getByLabel("I checked the package label").check();
+  await page.getByText("Log item").click();
+  const row = page.locator(".entry");
+  await expect(row).toContainText("330 mL");
+  const other = await browser.newPage({ baseURL });
+  try {
+    await other.goto("/");
+    await other.getByLabel("Ledger date").fill(original);
+    await other.getByRole("button", { name: /Edit Drink/ }).click();
+    await other.getByLabel("Quantity").fill("300");
+    await page.getByRole("button", { name: /Edit Drink/ }).click();
+    await expect(page.getByLabel("Portion unit").locator("option")).toHaveCount(
+      2,
+    );
+    await page.getByLabel("Entry date").fill(destination);
+    await page.getByLabel("Quantity").fill("250");
+    await expect(page.getByText(/Your edit/)).toContainText(
+      "250 mL · 110 kcal",
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.route(
+      "**/api/entries/*",
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await page.getByText("Save changes").click();
+    await expect(page.getByLabel("Quantity")).toBeDisabled();
+    await page.getByText("Retry edit").click();
+    await expect(page.getByLabel("Ledger date")).toHaveValue(destination);
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("250 mL");
+    await expect(row).toContainText("Open Food Facts · Label confirmed");
+    await expect(
+      page.getByRole("button", { name: "Repeat Drink, 250 mL" }),
+    ).toBeVisible();
+    await other.getByText("Save changes").click();
+    await expect(other.getByRole("alert")).toContainText("250 mL");
+    await expect(other.getByText(/Your edit/)).toContainText("300 mL");
+    await other.getByText("Discard draft and refresh").click();
+    await expect(other.getByLabel("Ledger date")).toHaveValue(destination);
+    await page.getByText("Undo edit").click();
+    await expect(page.getByLabel("Ledger date")).toHaveValue(original);
+    await expect(row).toContainText("330 mL");
+    await page.reload();
+    await page.getByLabel("Ledger date").fill(destination);
+    await expect(page.getByText("No food logged yet.")).toBeVisible();
+  } finally {
+    await other.close();
+  }
+});
