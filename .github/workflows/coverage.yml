@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run test:coverage
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
@@ -49,7 +49,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL -o cli.tar.gz https://github.com/DeepSourceCorp/cli/releases/download/v0.10.2/deepsource_0.10.2_linux_amd64.tar.gz
+          curl --proto "=https" --proto-redir "=https" -fsSL -o cli.tar.gz https://github.com/DeepSourceCorp/cli/releases/download/v0.10.2/deepsource_0.10.2_linux_amd64.tar.gz
           echo "031efbf3326b26af63bbb962a093f4d532fa1a096aa9fd4b08095f2aa85042a8  cli.tar.gz" | sha256sum -c -
           tar -xzf cli.tar.gz deepsource
           cd "$GITHUB_WORKSPACE"
