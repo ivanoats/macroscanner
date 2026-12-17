@@ -36,8 +36,11 @@ function nutrients(product: Fields) {
   return fields;
 }
 function measurements(product: Fields) {
-  const label =
-    typeof product.serving_size === "string" ? product.serving_size.trim() : "";
+  const raw =
+    typeof product.serving_size === "string" ? product.serving_size : "";
+  // A truncated label could hide a second quantity or a multipack.
+  const oversized = raw.length > 200;
+  const label = oversized ? "" : raw.trim();
   const matches = [
     ...label.matchAll(/(?:^|[\s(])(\d+(?:[.,]\d+)?)\s*(g|ml)\b/gi),
   ];
@@ -61,6 +64,7 @@ function measurements(product: Fields) {
     ].filter(Boolean),
   );
   const conflict =
+    oversized ||
     /\d\s*[x×*]\s*\d/i.test(label) ||
     (matches.length > 0 && !printed) ||
     (product.serving_quantity != null && quantity === undefined) ||

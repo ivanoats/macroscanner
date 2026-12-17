@@ -21,6 +21,11 @@ for (const [bcid, text] of [
       });
       await page.addInitScript(
         (src) => {
+          const violations: string[] = [];
+          Object.assign(window, { violations });
+          document.addEventListener("securitypolicyviolation", (event) => {
+            violations.push(event.effectiveDirective);
+          });
           navigator.mediaDevices.getUserMedia = async () => {
             const img = new Image();
             img.src = src;
@@ -87,6 +92,9 @@ for (const [bcid, text] of [
         ),
       ).toBe("ended");
       expect(external).toEqual([]);
+      expect(
+        await page.evaluate(() => Reflect.get(window, "violations")),
+      ).toEqual([]);
       expect(
         await page
           .locator("video")

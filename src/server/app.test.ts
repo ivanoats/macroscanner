@@ -19,13 +19,13 @@ it("sets restrictive policies compatible with the same-origin scanner", async ()
     { headers },
   );
   expect(response.headers.get("content-security-policy")).toBe(
-    "default-src 'self'; base-uri 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; media-src 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'",
+    "default-src 'self'; base-uri 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; media-src 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'",
   );
   expect(response.headers.get("content-security-policy")).not.toContain(
     "'unsafe-eval'",
   );
   expect(response.headers.get("permissions-policy")).toBe(
-    "camera=(self), microphone=()",
+    "camera=(self), microphone=(), geolocation=()",
   );
 });
 function post(request: typeof fetch, code = raw, overrides = {}) {
@@ -170,4 +170,24 @@ it("attributes only unchanged facts to the original lookup", async () => {
       kcal === 200 ? "openfoodfacts" : "manual",
     );
   }
+});
+it("sends CSP and hardening headers on API, static and rejected responses", async () => {
+  const app = createApp(origin, vi.fn(), ledger);
+  const responses = [
+    await app.request(`${origin}/api/recent`, { headers }),
+    await app.request(`${origin}/`, { headers }),
+    await app.request(`${origin}/api/recent`, {
+      headers: { ...headers, host: "evil.example" },
+    }),
+  ];
+  for (const response of responses) {
+    const csp = response.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  }
+  expect(responses[2].status).toBe(403);
 });

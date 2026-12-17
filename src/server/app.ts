@@ -13,7 +13,7 @@ import {
 import type { openLedger } from "./ledger.ts";
 const contentSecurityPolicy = [
   "default-src 'self'",
-  "base-uri 'self'",
+  "base-uri 'none'",
   "connect-src 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
@@ -35,21 +35,28 @@ export function createApp(
   const lookups = new Map<string, Product>();
 
   const host = new URL(origin).host;
-  app.use("*", async (c, next) => {
-    if (c.req.header("host") !== host) return c.text("Unexpected host", 403);
+  app.use("*", (c, next) => {
     c.header("Content-Security-Policy", contentSecurityPolicy);
-    c.header("Permissions-Policy", "camera=(self), microphone=()");
+    c.header(
+      "Permissions-Policy",
+      "camera=(self), microphone=(), geolocation=()",
+    );
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("X-Frame-Options", "DENY");
+    if (c.req.header("host") !== host)
+      return Promise.resolve(c.text("Unexpected host", 403));
     if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
-    await next();
+    return next();
   });
-  app.use("/api/*", async (c, next) => {
+  app.use("/api/*", (c, next) => {
     if (c.req.method === "GET" || c.req.method === "HEAD") return next();
     if (
       c.req.header("origin") !== origin ||
       c.req.header("content-type") !== "application/json" ||
       c.req.header("x-macroscan") !== "1"
     )
-      return c.text("Unexpected request", 403);
+      return Promise.resolve(c.text("Unexpected request", 403));
     return next();
   });
   app.get("/api/days/:date", (c) => {

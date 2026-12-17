@@ -1,4 +1,8 @@
 import { z } from "zod";
+
+// Skip Zod's dynamic-code probe before building schemas under the browser CSP.
+if (typeof window !== "undefined") z.config({ jitless: true });
+
 const MAX_NUTRIENT = 1e9;
 const nutrient = z.number().nonnegative().max(MAX_NUTRIENT);
 const amount = z.number().positive().min(0.000001).max(1e9);
@@ -204,7 +208,7 @@ export function markdown(day: Day) {
     const name = e.snapshot.name
       .replace(/\\/g, "\\\\")
       .replace(/\|/g, "\\|")
-      .replace(/[\r\n]+/g, " ");
+      .replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
     const verified =
       e.snapshot.provenance.verification === "label_confirmed"
         ? "label confirmed"
