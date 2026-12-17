@@ -1,5 +1,6 @@
 import { z } from "zod";
-const nutrient = z.number().nonnegative().max(1e9);
+const MAX_NUTRIENT = 1e9;
+const nutrient = z.number().nonnegative().max(MAX_NUTRIENT);
 const amount = z.number().positive().min(0.000001).max(1e9);
 export const daySchema = z.iso.date();
 export const labelSchema = z
@@ -19,7 +20,34 @@ export const labelSchema = z
     (v) =>
       v.portion === "serving" ||
       (v.unit === "ml" ? v.portion === "ml" : v.portion !== "ml"),
-  );
+  )
+  .superRefine((v, ctx) => {
+    const nutrients = [v.kcal, v.protein, v.carbs, v.fat];
+    const per100Factor = 100 / v.amount;
+    const totalFactor =
+      v.portion === "serving"
+        ? v.quantity
+        : (v.quantity * (v.portion === "oz" ? 28.349523125 : 1)) / v.amount;
+    for (const [factor, path] of [
+      [per100Factor, "amount"],
+      [totalFactor, "quantity"],
+    ] as const) {
+      if (
+        nutrients.some((value) => {
+          const scaled = value * factor;
+          return (
+            !Number.isFinite(scaled) || scaled < 0 || scaled > MAX_NUTRIENT
+          );
+        })
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: [path],
+          message: "Derived nutrients must be finite and at most 1e9.",
+        });
+      }
+    }
+  });
 export const writeSchema = z.strictObject({
   id: z.uuid(),
   key: z.uuid(),

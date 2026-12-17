@@ -11,6 +11,19 @@ import {
   undoSchema,
 } from "../domain/ledger.ts";
 import type { openLedger } from "./ledger.ts";
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "img-src 'self' data:",
+  "media-src 'self'",
+  "object-src 'none'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self'",
+  "worker-src 'self'",
+].join("; ");
 export function createApp(
   origin: string,
   request: typeof fetch,
@@ -24,6 +37,8 @@ export function createApp(
   const host = new URL(origin).host;
   app.use("*", async (c, next) => {
     if (c.req.header("host") !== host) return c.text("Unexpected host", 403);
+    c.header("Content-Security-Policy", contentSecurityPolicy);
+    c.header("Permissions-Policy", "camera=(self), microphone=()");
     if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
     await next();
   });

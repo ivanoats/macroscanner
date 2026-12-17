@@ -13,6 +13,21 @@ const headers = {
   "content-type": "application/json",
   "x-macroscan": "1",
 };
+it("sets restrictive policies compatible with the same-origin scanner", async () => {
+  const response = await createApp(origin, fetch, ledger).request(
+    `${origin}/api/recent`,
+    { headers },
+  );
+  expect(response.headers.get("content-security-policy")).toBe(
+    "default-src 'self'; base-uri 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; media-src 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'",
+  );
+  expect(response.headers.get("content-security-policy")).not.toContain(
+    "'unsafe-eval'",
+  );
+  expect(response.headers.get("permissions-policy")).toBe(
+    "camera=(self), microphone=()",
+  );
+});
 function post(request: typeof fetch, code = raw, overrides = {}) {
   return createApp(origin, request, ledger).request(`${origin}/api/lookup`, {
     method: "POST",
