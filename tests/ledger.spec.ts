@@ -113,3 +113,49 @@ test("partial matches require review and cannot overwrite an edit", async ({
     "Manual (edited from OFF)",
   );
 });
+
+test("repeat survives a lost acknowledgment and undo leaves the original day intact", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-10-31");
+  await page.getByText("Manual food").click();
+  for (const [field, value] of Object.entries({
+    "Food name": "Morning oats",
+    "Serving size": "45",
+    "Calories (kcal)": "180",
+    "Protein (g)": "5",
+    "Carbs (g)": "30",
+    "Fat (g)": "4",
+  })) {
+    await page.getByLabel(field, { exact: true }).fill(value);
+  }
+  await page.getByText("1.5×").click();
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toContainText("270 kcal");
+  await page.getByLabel("Ledger date").fill("2026-11-01");
+  await expect(page.getByText("No food logged yet.")).toBeVisible();
+  await page.route(
+    "**/api/entries/*",
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page
+    .getByRole("button", { name: "Repeat Morning oats, 67.5 g" })
+    .click();
+  await expect(page.getByText("Retry save")).toBeEnabled();
+  await expect(page.getByText("Copy day")).toBeDisabled();
+  await page.getByText("Retry save").click();
+  await expect(page.locator(".entry")).toHaveCount(1);
+  await expect(page.locator(".entry")).toContainText("270 kcal");
+  await page.reload();
+  await page.getByLabel("Ledger date").fill("2026-11-01");
+  await page.getByText("Undo repeat").click();
+  await expect(page.getByText("No food logged yet.")).toBeVisible();
+  await page.reload();
+  await page.getByLabel("Ledger date").fill("2026-10-31");
+  await expect(page.locator(".entry")).toContainText("270 kcal");
+});

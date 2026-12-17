@@ -4,8 +4,26 @@ import { bodyLimit } from "hono/body-limit";
 import { barcode } from "../domain/barcode.ts";
 import { lookup, type Product } from "../adapters/off.ts";
 
-import { daySchema, writeSchema } from "../domain/ledger.ts";
+import {
+  daySchema,
+  writeSchema,
+  repeatSchema,
+  undoSchema,
+} from "../domain/ledger.ts";
 import type { openLedger } from "./ledger.ts";
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "img-src 'self' data:",
+  "media-src 'self'",
+  "object-src 'none'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self'",
+  "worker-src 'self'",
+].join("; ");
 export function createApp(
   origin: string,
   request: typeof fetch,
@@ -19,6 +37,8 @@ export function createApp(
   const host = new URL(origin).host;
   app.use("*", async (c, next) => {
     if (c.req.header("host") !== host) return c.text("Unexpected host", 403);
+    c.header("Content-Security-Policy", contentSecurityPolicy);
+    c.header("Permissions-Policy", "camera=(self), microphone=()");
     if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
     await next();
   });
@@ -38,8 +58,23 @@ export function createApp(
       ? c.json(ledger.day(date.data))
       : c.json({ status: "invalid" }, 400);
   });
+  app.get("/api/recent", (c) => c.json(ledger.recent()));
+  app.delete("/api/entries/:id", bodyLimit({ maxSize: 1024 }), async (c) => {
+    const parsed = undoSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success || parsed.data.id !== c.req.param("id"))
+      return c.json({ status: "invalid" }, 400);
+    return ledger.undo(parsed.data)
+      ? c.json({ status: "deleted", revision: 2 })
+      : c.json({ status: "conflict" }, 409);
+  });
   app.put("/api/entries/:id", bodyLimit({ maxSize: 8192 }), async (c) => {
-    const input = writeSchema.safeParse(await c.req.json().catch(() => null));
+    const body = await c.req.json().catch(() => null);
+    const repeat = repeatSchema.safeParse(body);
+    if (repeat.success && repeat.data.id === c.req.param("id")) {
+      const entry = ledger.repeat(repeat.data);
+      return entry ? c.json(entry) : c.json({ status: "conflict" }, 409);
+    }
+    const input = writeSchema.safeParse(body);
     if (!input.success || input.data.id !== c.req.param("id"))
       return c.json({ status: "invalid" }, 400);
     const { catalog, label } = input.data;

@@ -39,9 +39,22 @@ multiplier or enter your own portion, review the preview and tap **Log item**.
 On a second device, open the same server and date and tap **Refresh**. **Copy
 day** fetches the latest entries before preparing a Markdown table.
 
-This first ledger is online and append-only. Editing, deleting, offline storage
-and saved product corrections come later. If a save times out, retry in the
-same tab. After a reload, check the day for that entry before adding it again.
+## Repeat a portion
+
+Choose a date and tap **Repeat** next to a recent food. This immediately logs
+the last portion on the selected date using the saved facts and verification.
+**Undo repeat** on that row reverses just that addition, even after a reload.
+If a request times out, retry in the same tab to reuse the original request.
+After a reload, check the day before adding the food again.
+
+Recents shows the last eight distinct foods in logging order, with three
+visible initially. Until there is a product catalog, the app groups by
+zero-padded barcode or, for manual labels, by name and original label facts.
+It does not check the provider for changes when repeating.
+
+This is the first part of Phase 3. General edits, targets, incremental
+export and full backup recovery are still planned. Logging requires a
+connection to the server.
 
 ## Run locally
 
@@ -57,8 +70,13 @@ npm start
 The server also initializes the database on startup. It uses
 `./data/macro-scan.db` by default. Keep the database and backups outside the
 served `dist/` directory and out of Git. Set `LEDGER_PATH` to change the
-database location. Anyone who can reach this service can read and add entries,
-so restrict access before sharing the URL.
+database location. Anyone who can reach this service can read and change
+entries, so restrict access before sharing the URL.
+
+On first opening a version 1 database, this branch creates a consistent
+`.v1-<timestamp>.db` copy alongside the ledger before migrating to version 2.
+Keep the copy private. Older builds cannot open version 2. Rolling back to
+the copy would omit all subsequent writes.
 
 Open [the local preview](http://127.0.0.1:3001). Use this exact origin. Try
 typing `3017620422003` or allow the camera and scan a package. Rebuild after

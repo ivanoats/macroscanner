@@ -10,8 +10,12 @@ import {
   markdown,
   type Day,
   type Write,
+  type Repeat,
+  type Undo,
+  type Entry,
 } from "../domain/ledger.ts";
 
+import { Recents } from "./Recents.tsx";
 import type { Product } from "../adapters/off.ts";
 function today() {
   const now = new Date();
@@ -105,7 +109,8 @@ export function Ledger({ product }: { product?: Product }) {
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState<Write>();
+  const [pending, setPending] = useState<Write | Repeat | Undo>();
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [copy, setCopy] = useState("");
   const [fallback, setFallback] = useState("");
@@ -129,15 +134,13 @@ export function Ledger({ product }: { product?: Product }) {
       panel.current?.scrollIntoView({ block: "start" }),
     );
   }
+  const handledProduct = useRef<Product | null>(null);
   useEffect(() => {
-    if (
-      product?.nutrition &&
-      !saving.current &&
-      !pending &&
-      (!editing || form === initial.current)
-    )
-      loadProduct(product);
-  }, [product]);
+    if (locked || !product?.nutrition || handledProduct.current === product)
+      return;
+    handledProduct.current = product;
+    if (!editing || form === initial.current) loadProduct(product);
+  }, [product, locked, editing, form]);
   const referenceAmount =
     imported?.nutrition.reference === "per100" &&
     form.unit === initial.current.unit &&
@@ -168,48 +171,81 @@ export function Ledger({ product }: { product?: Product }) {
     setFallback("");
     try {
       const fresh = await getDay(date);
-      if (n === sequence.current) setDay(fresh);
+      if (n === sequence.current) {
+        setDay(fresh);
+        return fresh;
+      }
     } catch {
       if (n === sequence.current) setError("Could not load this day.");
     }
+    return null;
   }
   useEffect(() => {
+    setNotice("");
     void refresh(date);
   }, [date]);
 
-  async function save() {
-    if (!label.success || saving.current) return;
-    saving.current = true;
-    const write = pending ?? {
+  function repeat(entry: Entry) {
+    return submit({
       id: crypto.randomUUID(),
       key: crypto.randomUUID(),
-      expectedRevision: 0 as const,
+      expectedRevision: 0,
       date,
       capturedAt: new Date().toISOString(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      label: label.data,
-      ...(imported
-        ? {
-            catalog: {
-              code: imported.code,
-              capturedAt: imported.capturedAt,
-              corrected: Boolean(corrected),
-              reference: imported.nutrition.reference,
-            },
-          }
-        : {}),
-    };
+      repeatOf: entry.id,
+      sourceRevision: entry.revision,
+    });
+  }
+  async function save() {
+    if (!label.success) return;
+    await submit(
+      pending ?? {
+        id: crypto.randomUUID(),
+        key: crypto.randomUUID(),
+        expectedRevision: 0 as const,
+        date,
+        capturedAt: new Date().toISOString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        label: label.data,
+        ...(imported
+          ? {
+              catalog: {
+                code: imported.code,
+                capturedAt: imported.capturedAt,
+                corrected: Boolean(corrected),
+                reference: imported.nutrition.reference,
+              },
+            }
+          : {}),
+      },
+    );
+  }
+  async function submit(write: Write | Repeat | Undo) {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
+    setNotice("");
+    setCopy("");
+    setFallback("");
     setPending(write);
     setError("");
     try {
-      const response = await fetch("/api/entries/" + write.id, {
-        method: "PUT",
+      const response = await fetch(`/api/entries/${write.id}`, {
+        method: write.expectedRevision === 1 ? "DELETE" : "PUT",
+        signal: AbortSignal.timeout(15000),
         headers: { "Content-Type": "application/json", "X-MacroScan": "1" },
         body: JSON.stringify(write),
       });
-      if (response.status === 400 || response.status === 409) {
+      if ([400, 404, 409, 422].includes(response.status)) {
         setPending(undefined);
+        if (!("label" in write)) {
+          await refresh(date);
+          setError(
+            "This entry changed or is unavailable. Check the refreshed day before trying again.",
+          );
+          return;
+        }
         setError(
           response.status === 409
             ? "Entry conflict. Check the day before logging again."
@@ -222,10 +258,20 @@ export function Ledger({ product }: { product?: Product }) {
       setEditing(false);
       setForm(blank);
       clearImport();
-      await refresh(date);
+      const fresh = await refresh(date);
+      if (!fresh) return;
+      if (write.expectedRevision === 1) {
+        setNotice("Repeat undone.");
+      } else if (!fresh.entries.some((entry) => entry.id === write.id)) {
+        setNotice("This entry was saved and later removed.");
+      } else if ("repeatOf" in write) {
+        setNotice("Portion logged.");
+      }
     } catch {
       setError(
-        "Save not confirmed. Retry this same entry to avoid duplicates.",
+        write.expectedRevision === 1
+          ? "Undo not confirmed. Retry to check the result."
+          : "Save not confirmed. Retry this same entry to avoid duplicates.",
       );
     } finally {
       saving.current = false;
@@ -456,6 +502,25 @@ export function Ledger({ product }: { product?: Product }) {
                 ? "Label confirmed"
                 : "Unverified"}
             </small>
+            {entry.repeatOf && !editing && (
+              <div>
+                <button
+                  type="button"
+                  className={button({ variant: "secondary" })}
+                  disabled={locked}
+                  aria-label={`Undo repeat ${entry.snapshot.name}, ${portionText(entry)}`}
+                  onClick={() =>
+                    submit({
+                      id: entry.id,
+                      key: crypto.randomUUID(),
+                      expectedRevision: entry.revision,
+                    })
+                  }
+                >
+                  Undo repeat
+                </button>
+              </div>
+            )}
           </div>
         ))}
         {!day.entries.length && <small>No food logged yet.</small>}
@@ -518,31 +583,46 @@ export function Ledger({ product }: { product?: Product }) {
           )}
         </p>
       )}
+      {pending && !editing && !busy && (
+        <button
+          type="button"
+          className={button()}
+          onClick={() => submit(pending)}
+        >
+          {pending.expectedRevision === 1 ? "Retry undo" : "Retry save"}
+        </button>
+      )}
       {day?.date === date && renderDay(day)}
+      <span aria-live="polite">{notice}</span>
       {!editing ? (
-        <div className="row actions">
-          <button
-            className={button()}
-            disabled={busy}
-            onClick={() => setEditing(true)}
-          >
-            Manual food
-          </button>
-          <button
-            className={button({ variant: "secondary" })}
-            disabled={busy}
-            onClick={() => refresh(date)}
-          >
-            Refresh
-          </button>
-        </div>
+        <>
+          <div className="row actions">
+            <button
+              className={button()}
+              disabled={locked}
+              onClick={() => setEditing(true)}
+            >
+              Manual food
+            </button>
+            <button
+              className={button({ variant: "secondary" })}
+              disabled={locked}
+              onClick={() => refresh(date)}
+            >
+              Refresh
+            </button>
+          </div>
+          {day?.date === date && (
+            <Recents day={day} disabled={locked} repeat={repeat} />
+          )}
+        </>
       ) : (
         <form
           ref={panel}
           className={card()}
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            return save();
           }}
         >
           {renderLabel()}

@@ -2,7 +2,7 @@
 
 MacroScan is a single-person, open-source food log for iPhone and desktop. Scan a package, check the label, choose a portion and log it. Tomorrow, tap the same portion in Recents. Copy a day's totals into a chat where you're already tracking home-cooked meals.
 
-**SQLite on the home host owns the ledger.** Both devices use the same HTTPS origin over Tailscale. The iPhone can record a cached food while the host is unreachable and send the entry later.
+**SQLite on the home host owns the ledger.** Both devices use private HTTPS over Tailscale. Each browser loads the UI and calls the API at the same origin. The iPhone can record a cached food while the host is unreachable and send the entry later.
 
 ## Release scope
 
@@ -210,7 +210,7 @@ Track the IDs and revisions successfully copied for each date on this device. A 
 
 1. Document supported Node.js and package manager versions. Provide `npm ci`, `npm run build`, `npm run migrate` and `npm start`. Configure a persistent service with launchd on macOS or systemd on Linux. Use the built assets in production.
 2. Configure the allowed HTTPS origin and restrict tailnet access to the owner's devices. With no application login, any client granted access can read and modify the ledger. Reject unexpected hosts and cross-origin writes. Require JSON and a custom request header for mutations. Disable permissive CORS.
-3. Run `tailscale serve --bg http://127.0.0.1:3001`. Check `tailscale serve status` and open the reported HTTPS URL on the iPhone. Keep Funnel disabled. Verify that an unauthorized device cannot reach the service.
+3. Check `tailscale serve status` before changing routes. For a custom name, follow [ADR 006](docs/adr/006-private-https.md) and preserve raw TCP forwarding to Caddy. For a new Serve-only installation, follow the [iPhone setup](README.md#verify-on-iphone). Keep Funnel disabled and run the [deployment checks](docs/README.md#deployment-checks).
 4. Keep the USDA key in server environment configuration. Redact keys, query strings and food log content from logs. Limit outbound lookups to known provider endpoints. Only product identifiers and required request metadata leave the host during lookup. Decode camera frames on the device. Bundle the WASM binary locally and serve it as `application/wasm`.
 
 ## Implementation and acceptance

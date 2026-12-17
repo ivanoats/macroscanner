@@ -97,6 +97,7 @@ dd small {
     display: block;
   }
 }
+.recent,
 .entry,
 footer {
   border-top: 1px solid var(--colors-border);
@@ -168,4 +169,12 @@ button:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--colors-focus-ring);
   outline-offset: 2px;
+}
+
+.recent {
+  flex-wrap: wrap;
+}
+.recent > div {
+  min-width: 0;
+  flex: 1 1 10rem;
 }
