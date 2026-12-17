@@ -117,11 +117,11 @@ export function Ledger({ product }: { product?: Product }) {
   const sequence = useRef(0);
   const saving = useRef(false);
   const [imported, setImported] = useState<Product | null>(null);
-  const [editId, setEditId] = useState<string>();
-  const [undoEdit, setUndoEdit] = useState<Edit>();
+  const [editId, setEditId] = useState<string | null>(null);
+  const [undoEdit, setUndoEdit] = useState<Edit | null>(null);
   const locked = busy || Boolean(pending) || Boolean(editId);
   async function finishEdit(destination?: string) {
-    setEditId(undefined);
+    setEditId(null);
     if (!destination) return;
     if (destination !== date) setDate(destination);
     else await refresh(destination);
@@ -207,26 +207,27 @@ export function Ledger({ product }: { product?: Product }) {
   }
   async function save() {
     if (!label.success) return;
-    if (pending) return submit(pending);
-    await submit({
-      id: crypto.randomUUID(),
-      key: crypto.randomUUID(),
-      expectedRevision: 0 as const,
-      date,
-      capturedAt: new Date().toISOString(),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      label: label.data,
-      ...(imported
-        ? {
-            catalog: {
-              code: imported.code,
-              capturedAt: imported.capturedAt,
-              corrected: Boolean(corrected),
-              reference: imported.nutrition.reference,
-            },
-          }
-        : {}),
-    });
+    await submit(
+      pending ?? {
+        id: crypto.randomUUID(),
+        key: crypto.randomUUID(),
+        expectedRevision: 0 as const,
+        date,
+        capturedAt: new Date().toISOString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        label: label.data,
+        ...(imported
+          ? {
+              catalog: {
+                code: imported.code,
+                capturedAt: imported.capturedAt,
+                corrected: Boolean(corrected),
+                reference: imported.nutrition.reference,
+              },
+            }
+          : {}),
+      },
+    );
   }
   async function submit(write: EntryMutation) {
     if (saving.current) return;
@@ -261,7 +262,7 @@ export function Ledger({ product }: { product?: Product }) {
       setForm(blank);
       clearImport();
       if ("quantity" in write) {
-        setUndoEdit(undefined);
+        setUndoEdit(null);
         await finishEdit(write.date);
         return;
       }
@@ -648,7 +649,7 @@ export function Ledger({ product }: { product?: Product }) {
       )}
       {day?.date === date && renderDay(day)}
       <span aria-live="polite">{notice}</span>
-      {editId ? null : !editing ? (
+      {!editId && !editing && (
         <>
           <div className="row actions">
             <button
@@ -670,7 +671,8 @@ export function Ledger({ product }: { product?: Product }) {
             <Recents day={day} disabled={locked} repeat={repeat} />
           )}
         </>
-      ) : (
+      )}
+      {editing && (
         <form
           ref={panel}
           className={card()}

@@ -20,7 +20,7 @@ export function EntryEditor({ entry, onClose, onSaved }: Props) {
   const [date, setDate] = useState(entry.date);
   const [quantity, setQuantity] = useState(String(entry.portion.quantity));
   const [portion, setPortion] = useState(entry.portion.unit);
-  const [pending, setPending] = useState<Edit>();
+  const [pending, setPending] = useState<Edit | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const editor = useRef<HTMLFormElement>(null);
@@ -58,9 +58,9 @@ export function EntryEditor({ entry, onClose, onSaved }: Props) {
       if (response.status === 409) {
         const result = await response.json();
         setConflict(result.current ?? null);
-        setPending(undefined);
+        setPending(null);
       } else if ([400, 404, 422].includes(response.status)) {
-        setPending(undefined);
+        setPending(null);
         setError("Check the portion and date before saving.");
       } else {
         if (!response.ok) throw new Error("Unconfirmed edit");
@@ -74,20 +74,40 @@ export function EntryEditor({ entry, onClose, onSaved }: Props) {
     }
   }
 
-  return (
-    <form
-      ref={editor}
-      tabIndex={-1}
-      aria-label={`Edit ${entry.snapshot.name}`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        return save();
-      }}
-    >
+  function renderUnit() {
+    return (
+      <label>
+        <span>Portion unit</span>
+        <select
+          className={fieldInput()}
+          value={portion}
+          onChange={(event) =>
+            setPortion(event.target.value as Edit["portion"])
+          }
+        >
+          <option value="serving">
+            {entry.snapshot.provenance.reference === "per100"
+              ? "Reference portions"
+              : "Servings"}
+          </option>
+          {basis.unit === "g" ? (
+            <>
+              <option value="g">g</option>
+              <option value="oz">oz</option>
+            </>
+          ) : (
+            <option value="ml">mL</option>
+          )}
+        </select>
+      </label>
+    );
+  }
+  function renderFields() {
+    return (
       <fieldset disabled={Boolean(pending) || conflict !== undefined}>
         <legend>Edit portion and date</legend>
         <label>
-          Entry date
+          <span>Entry date</span>
           <input
             className={fieldInput()}
             type="date"
@@ -98,7 +118,7 @@ export function EntryEditor({ entry, onClose, onSaved }: Props) {
         </label>
         <div className="pair">
           <label>
-            Quantity
+            <span>Quantity</span>
             <input
               className={fieldInput()}
               required
@@ -110,30 +130,7 @@ export function EntryEditor({ entry, onClose, onSaved }: Props) {
               onChange={(event) => setQuantity(event.target.value)}
             />
           </label>
-          <label>
-            Portion unit
-            <select
-              className={fieldInput()}
-              value={portion}
-              onChange={(event) =>
-                setPortion(event.target.value as Edit["portion"])
-              }
-            >
-              <option value="serving">
-                {entry.snapshot.provenance.reference === "per100"
-                  ? "Reference portions"
-                  : "Servings"}
-              </option>
-              {basis.unit === "g" ? (
-                <>
-                  <option value="g">g</option>
-                  <option value="oz">oz</option>
-                </>
-              ) : (
-                <option value="ml">mL</option>
-              )}
-            </select>
-          </label>
+          {renderUnit()}
         </div>
         <small>
           1× = {basis.amount} {basis.unit === "ml" ? "mL" : "g"} on the saved
@@ -155,6 +152,19 @@ export function EntryEditor({ entry, onClose, onSaved }: Props) {
           ))}
         </div>
       </fieldset>
+    );
+  }
+  return (
+    <form
+      ref={editor}
+      tabIndex={-1}
+      aria-label={`Edit ${entry.snapshot.name}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        return save();
+      }}
+    >
+      {renderFields()}
       <p aria-live="polite">
         {preview
           ? `Your edit · ${date} · ${portionText(preview)} · ${summary(preview.nutrients)}`
