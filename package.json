@@ -16,8 +16,8 @@
     "pretypecheck": "panda codegen",
     "prebuild": "panda codegen && panda cssgen -m -o styled-system/verdant.css",
     "test:coverage": "vitest run src --coverage --coverage.reporter=text --coverage.reporter=lcov --coverage.include=src/**/*.ts --coverage.include=src/**/*.tsx",
-    "pretest": "panda codegen",
-    "pretest:coverage": "panda codegen"
+    "pretest": "npm run prebuild",
+    "pretest:coverage": "npm run prebuild"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

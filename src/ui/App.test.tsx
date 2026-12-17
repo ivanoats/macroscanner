@@ -168,3 +168,36 @@ it.each([
   await screen.findByText(message);
   expect(screen.queryByLabelText("Food name")).toBeNull();
 });
+
+it("keeps a visible scan active and cancels it when the page is hidden", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  try {
+    const match = barcode(code, "EAN_13");
+    if (!match) throw new Error("Invalid fixture");
+    vi.mocked(scan).mockImplementationOnce(
+      (_video, signal) =>
+        new Promise((resolve) => {
+          // Simulate a decoder returning a late result as the camera stops.
+          signal.addEventListener("abort", () => resolve(match), {
+            once: true,
+          });
+        }),
+    );
+    click("Scan barcode");
+    await vi.waitFor(() => expect(scan).toHaveBeenCalledOnce());
+    const signal = vi.mocked(scan).mock.calls[0][1];
+    fireEvent(document, new Event("visibilitychange"));
+    expect(signal.aborted).toBe(false);
+    screen.getByRole("button", { name: "Cancel scan" });
+
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    expect(signal.aborted).toBe(true);
+    screen.getByRole("button", { name: "Scan barcode" });
+
+    await vi.mocked(scan).mock.results[0].value;
+    expect(lookup).not.toHaveBeenCalled();
+  } finally {
+    hidden.mockRestore();
+  }
+});
