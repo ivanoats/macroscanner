@@ -21,6 +21,7 @@ it("preserves barcode identity", () => {
     barcode("0" + raw, "EAN_13")?.gtin14,
   );
   expect(barcode("04252614", "UPC_E")?.candidates[0]).toBe("042100005264");
+  expect(barcode("00000030", "UPC_E")).toBeNull();
   expect(barcode("00000000", "EAN_8")).toBeNull();
 });
 it("rejects invalid and foreign requests before lookup", async () => {

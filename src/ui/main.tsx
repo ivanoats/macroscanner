@@ -137,9 +137,9 @@ function App() {
             required
             value={eight}
             onChange={(e) => {
+              cancel();
               setEight(e.target.value);
               setProduct(undefined);
-              setMessage("");
             }}
           >
             <option value="">Choose format</option>

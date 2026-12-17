@@ -22,7 +22,7 @@ export function barcode(input: unknown, format: unknown) {
   if (raw.length !== lengths[kind] || !/^[0-9]+$/.test(raw) || /^0+$/.test(raw))
     return null;
   const digits = kind === "UPC_E" ? expand(raw) : raw;
-  if (!digits) return null;
+  if (!digits || /^0+$/.test(digits)) return null;
   const sum = [...digits]
     .reverse()
     .reduce((s, n, i) => s + Number(n) * (i % 2 ? 3 : 1), 0);

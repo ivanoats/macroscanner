@@ -94,3 +94,27 @@ test("camera denial leaves typed entry available", async ({ page }) => {
   await page.getByText("Look up").click();
   await expect(page.getByRole("status")).toContainText("check digit");
 });
+
+test("switching formats cancels a pending lookup", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = (url, options) => {
+      if (url !== "/api/lookup") return original(url, options);
+      return new Promise((_, reject) => {
+        options?.signal?.addEventListener("abort", () => {
+          document.body.dataset.cancelled = "yes";
+          reject(new DOMException("Cancelled", "AbortError"));
+        });
+      });
+    };
+  });
+  await page.goto("/");
+  await page.getByLabel("Barcode number").fill("96385074");
+  const format = page.getByLabel("Barcode format");
+  await format.selectOption("EAN_8");
+  await page.getByText("Look up").click();
+  await expect(page.getByRole("status")).toContainText("Looking up");
+  await format.selectOption("UPC_E");
+  await expect(page.locator("body")).toHaveAttribute("data-cancelled", "yes");
+  await expect(page.getByRole("status")).toBeEmpty();
+});
