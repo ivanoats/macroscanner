@@ -10,11 +10,12 @@ const nutriments = {
   fat_100g: "2.5",
 };
 it("imports normalized as-sold fields while preserving zero kcal", async () => {
-  const result = await lookup(
-    barcode("3017620422003", "EAN_13")!,
-    async (url) => {
-      expect(String(url)).toContain("nutriments");
-      return Response.json({
+  const code = barcode("3017620422003", "EAN_13");
+  if (!code) throw Error("Invalid test barcode");
+  const result = await lookup(code, (url) => {
+    expect(String(url)).toContain("nutriments");
+    return Promise.resolve(
+      Response.json({
         status: 1,
         product: {
           code: "3017620422003",
@@ -22,9 +23,9 @@ it("imports normalized as-sold fields while preserving zero kcal", async () => {
           serving_size: "1 patty (82.7g)",
           nutriments,
         },
-      });
-    },
-  );
+      }),
+    );
+  });
   expect(result).toMatchObject({
     status: "found",
     nutrition: {

@@ -20,10 +20,7 @@ export async function lookup(code: Barcode, request = fetch) {
   try {
     for (const candidate of code.candidates) {
       const response = await request(
-        "https://world.openfoodfacts.org/api/v2/product/" +
-          candidate +
-          ".json?fields=" +
-          fields,
+        `https://world.openfoodfacts.org/api/v2/product/${candidate}.json?fields=${fields}`,
         {
           headers: {
             "User-Agent": "MacroScan/0.1 (https://github.com/ivanoats)",

@@ -47,8 +47,8 @@ export function createApp(
       catalog && lookups.get(`${catalog.code}:${catalog.capturedAt}`);
     const original = match?.nutrition;
     const matchesCatalog =
-      !!original &&
-      match.name === label.name &&
+      original !== undefined &&
+      match?.name === label.name &&
       original.reference === catalog?.reference &&
       original.unit === label.unit &&
       original.amount === label.amount &&

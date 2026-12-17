@@ -16,10 +16,10 @@ function number(value: unknown) {
 }
 function unit(value: unknown): Unit | undefined {
   const text = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (text === "ml" || text === "g") return text;
+  return text === "ml" || text === "g" ? text : undefined;
 }
 function facts(fields: Fields, basis: "100g" | "serving") {
-  const read = (key: string) => number(fields[key + "_" + basis]);
+  const read = (key: string) => number(fields[`${key}_${basis}`]);
   const kj = read("energy");
   return {
     kcal: read("energy-kcal") ?? (kj === undefined ? undefined : kj / 4.184),
@@ -28,11 +28,14 @@ function facts(fields: Fields, basis: "100g" | "serving") {
     fat: read("fat"),
   };
 }
-export function nutrition(product: Fields) {
+function nutrients(product: Fields) {
   const fields =
     product.nutriments && typeof product.nutriments === "object"
       ? (product.nutriments as Fields)
       : {};
+  return fields;
+}
+function measurements(product: Fields) {
   const label =
     typeof product.serving_size === "string" ? product.serving_size.trim() : "";
   const matches = [
@@ -65,7 +68,19 @@ export function nutrition(product: Fields) {
     units.size > 1 ||
     (quantity !== undefined && printed !== undefined && quantity !== printed);
   const amount = quantity ?? printed;
-  const measured = !!amount && !conflict && !!(servingUnit || printedUnit);
+  const measured =
+    Boolean(amount) && !conflict && Boolean(servingUnit || printedUnit);
+  const basis = conflict
+    ? undefined
+    : (printedUnit ??
+      (amount ? servingUnit : undefined) ??
+      packageUnit ??
+      packageUnits[0]);
+  return { label, conflict, measured, amount, basis };
+}
+export function nutrition(product: Fields) {
+  const fields = nutrients(product);
+  const { label, conflict, measured, amount, basis } = measurements(product);
   const per100 = facts(fields, "100g");
   const perServing = facts(fields, "serving");
   const coverage = (profile: typeof per100) =>
@@ -79,12 +94,6 @@ export function nutrition(product: Fields) {
       (available === normalized && product.nutrition_data_per === "serving"));
   // Keep the printed basis separate from the amount the user intends to eat.
   // The OFF "_100g" fields can also describe 100 mL.
-  const basis = conflict
-    ? undefined
-    : (printedUnit ??
-      (amount ? servingUnit : undefined) ??
-      packageUnit ??
-      packageUnits[0]);
   return {
     label,
     unit: basis,

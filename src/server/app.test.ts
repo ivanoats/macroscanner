@@ -92,21 +92,23 @@ it("does not retry a rate limit", async () => {
 it("attributes only unchanged facts to the original lookup", async () => {
   const app = createApp(
     origin,
-    async () =>
-      Response.json({
-        status: 1,
-        product: {
-          code: raw,
-          product_name: "Test",
-          quantity: "400 g",
-          nutriments: {
-            "energy-kcal_100g": 200,
-            proteins_100g: 5,
-            carbohydrates_100g: 10,
-            fat_100g: 2,
+    () =>
+      Promise.resolve(
+        Response.json({
+          status: 1,
+          product: {
+            code: raw,
+            product_name: "Test",
+            quantity: "400 g",
+            nutriments: {
+              "energy-kcal_100g": 200,
+              proteins_100g: 5,
+              carbohydrates_100g: 10,
+              fat_100g: 2,
+            },
           },
-        },
-      }),
+        }),
+      ),
     ledger,
   );
   const match = await (
@@ -144,7 +146,7 @@ it("attributes only unchanged facts to the original lookup", async () => {
         corrected: false,
       },
     };
-    const result = await app.request(origin + "/api/entries/" + id, {
+    const result = await app.request(`${origin}/api/entries/${id}`, {
       method: "PUT",
       headers,
       body: JSON.stringify(data),

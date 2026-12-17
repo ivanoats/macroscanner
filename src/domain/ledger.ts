@@ -151,10 +151,10 @@ export function portionText({ resolved }: Pick<Entry, "resolved">) {
   );
 }
 export function sourceName(entry: Entry) {
-  const p = entry.snapshot.provenance;
-  return p.source === "openfoodfacts"
+  const provenance = entry.snapshot.provenance;
+  return provenance.source === "openfoodfacts"
     ? "Open Food Facts"
-    : p.externalRef
+    : provenance.externalRef
       ? "Manual (edited from OFF)"
       : "Manual";
 }
@@ -174,7 +174,7 @@ export function markdown(day: Day) {
         name,
         portionText(e),
         ...macros(e.nutrients),
-        sourceName(e) + ", " + verified,
+        `${sourceName(e)}, ${verified}`,
       ].join(" | ") +
       " |"
     );
