@@ -23,7 +23,7 @@ function camera(readyState = "live") {
   const video = {
     videoWidth: 1920,
     videoHeight: 1080,
-    play: vi.fn().mockResolvedValue(undefined),
+    play: vi.fn(() => Promise.resolve()),
   } as unknown as HTMLVideoElement;
   return { track, video, drawImage, getUserMedia };
 }
