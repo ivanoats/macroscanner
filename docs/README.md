@@ -1,7 +1,7 @@
 # MacroScan architecture
 
 MacroScan records portions of packaged food for one person. The diagrams cover
-the working Phase 2 preview. The [specification](../SPEC.md) also describes
+the deployed Phase 2 preview. The [specification](../SPEC.md) also describes
 future changes. See the [architecture decision log](ADL.md) for the reasons
 behind the current boundaries.
 
@@ -12,43 +12,102 @@ sends a barcode to Open Food Facts. A manual entry needs no external lookup.
 The owner controls where a copied table goes.
 
 ```mermaid
+---
+config:
+  c4:
+    c4ShapeMargin: 60
+    c4ShapeInRow: 2
+---
 C4Context
   title MacroScan and its owner
+  System_Ext(chat, "Optional chat app", "Receives only what the owner pastes")
   Person(owner, "Owner", "Uses a phone or desktop browser")
   System(app, "MacroScan", "Identifies packages and records portions")
-  System_Ext(chat, "Optional chat app", "Receives only what the owner pastes")
+  System_Ext(network, "Tailscale", "Private access and split DNS")
   System_Ext(off, "Open Food Facts", "Public product catalog")
-  Rel(owner, app, "Scans and logs food")
-  Rel(app, off, "Looks up a barcode", "HTTPS")
-  Rel(owner, chat, "Pastes a daily table", "Markdown")
+  Rel(owner, app, "Logs food")
+  Rel(owner, chat, "Pastes")
+  Rel(app, off, "Looks up code")
+  Rel(app, network, "VPN")
   UpdateLayoutConfig($c4ShapeInRow="2")
 ```
 
 ## C4 level 2. Containers
 
-The browser processes camera frames locally. The home host serves the compiled
-client and API at one origin. SQLite lives outside the static directory. Only
-the Node process opens it. The private proxy provides HTTPS on the network.
-For local development the browser connects to the loopback server directly.
+The browser decodes camera frames locally. The UI and API share one origin
+at either private URL. Tailscale Serve forwards encrypted traffic to Caddy.
+Only the Node process opens the ledger, which lives outside the static
+directory. Local development can use the loopback server directly.
 
 ```mermaid
+---
+config:
+  c4:
+    c4ShapeMargin: 60
+    c4ShapeInRow: 2
+---
 C4Container
-  title MacroScan runtime
-  Person(owner, "Owner")
-  System_Boundary(ms, "MacroScan") {
-    Container(web, "Browser", "React and ZXing WASM", "Scan and preview")
-    Container(proxy, "Private proxy", "Tailscale Serve", "Terminates HTTPS")
-    Container(server, "App server", "Node.js and Hono", "Assets and API")
-    ContainerDb(db, "Ledger", "SQLite", "Stores entries and retry receipts")
-  }
+  title MacroScan request path
+  Container(web, "Browser", "React and ZXing WASM", "Scan and preview")
+  Container(serve, "Private listener", "Tailscale Serve", "Forwards TCP")
+  Container(proxy, "HTTPS proxy", "Caddy", "TLS and origin checks")
+  ContainerDb(db, "Ledger", "SQLite", "Entries and retry receipts")
+  Container(server, "App server", "Node.js and Hono", "Assets and API")
   System_Ext(off, "Open Food Facts", "Product and nutrients")
-  Rel(owner, web, "Uses")
-  Rel(web, proxy, "Loads assets and calls API", "HTTPS")
-  Rel(proxy, server, "Forwards requests", "Loopback HTTP")
-  Rel(server, db, "Reads and inserts", "SQL")
-  Rel(server, off, "Looks up code", "HTTPS")
-  UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
+  Rel(web, serve, "HTTPS")
+  Rel(serve, proxy, "Raw TCP")
+  Rel(proxy, server, "Loopback HTTP")
+  Rel(server, db, "SQL")
+  Rel(server, off, "HTTPS")
+  UpdateLayoutConfig($c4ShapeInRow="2")
 ```
+
+## Deployment view
+
+The custom name resolves only through the restricted DNS route. The original
+private name uses MagicDNS. Both reach the same listener. Public DNS only
+participates in certificate validation. See [ADR 006](adr/006-private-https.md)
+for the trust boundary and renewal policy.
+
+```mermaid
+flowchart TB
+  client[Authorized device]
+  subgraph private["Private macOS host"]
+    relay["DNS relay · UDP and TCP 53"]
+    dns["CoreDNS · private address"]
+    serve["Tailscale Serve · TCP 443"]
+    subgraph loopback["Loopback"]
+      proxy["Caddy · TLS on 8443"]
+      api["Hono · HTTP on 3001"]
+    end
+    renew["Certificate job · launchd"]
+  end
+  client -->|Split DNS query| relay
+  relay -->|Port 1053| dns
+  client -->|Private HTTPS| serve
+  serve -->|Raw TCP| proxy
+  proxy -->|Validated request| api
+  renew -->|Request custom certificate| ca["Let's Encrypt"]
+  renew -->|Publish and remove TXT| zone["Netlify DNS"]
+  ca -->|Check DNS proof| zone
+  renew -->|Fetch fallback certificate| ts["Tailscale CLI"]
+  renew -->|Install certificates| proxy
+```
+
+## Deployment checks
+
+1. On an authorized device, confirm the custom name resolves to the private
+   address with and without an exit node. Check both URLs for a valid
+   certificate and confirm that each loads the scanner.
+2. Look up a known barcode without saving it. Confirm the browser can load
+   the scanner WASM and that a request to `POST /api/lookup` with a foreign
+   origin gets HTTP 403.
+3. Outside the private network, check that public DNS returns no address
+   for the custom name. Verify that the LAN cannot reach the app, proxy
+   or private resolver. Confirm public forwarding remains disabled.
+4. Check the renewal job's last exit status and certificate expiry. Confirm
+   the temporary challenge record was removed. Keep logs and identifiers
+   out of public issue reports.
 
 ## C4 level 3. Server components
 
@@ -58,26 +117,30 @@ browser uses the same calculation code for previews. The server recomputes
 each entry before storing it.
 
 ```mermaid
+---
+config:
+  c4:
+    c4ShapeMargin: 60
+    c4ShapeInRow: 2
+---
 C4Component
   title Components in the app server
-  Container(client, "Browser", "React")
-  Container_Boundary(api, "Node.js process") {
-    Component(routes, "HTTP adapter", "server/app.ts", "Request checks")
-    Component(codes, "Barcode rules", "domain/barcode.ts", "GTIN aliases")
-    Component(provider, "Catalog adapter", "adapters/off.ts", "Maps label data")
-    Component(store, "Ledger store", "server/ledger.ts", "Save and read")
-    Component(domain, "Nutrition rules", "domain/ledger.ts", "Portions")
-  }
-  ContainerDb(db, "Ledger", "SQLite")
+  Container(proxy, "HTTPS proxy", "Caddy")
+  Component(codes, "Barcode rules", "domain/barcode.ts", "GTIN aliases")
+  Component(routes, "HTTP adapter", "server/app.ts", "Request checks")
+  Component(provider, "Catalog adapter", "adapters/off.ts", "Maps label data")
+  Component(store, "Ledger store", "server/ledger.ts", "Save and read")
   System_Ext(off, "Open Food Facts")
-  Rel(client, routes, "Calls API")
-  Rel(routes, codes, "Checks barcode")
-  Rel(routes, provider, "Requests match")
-  Rel(routes, store, "Saves or reads")
-  Rel(store, domain, "Computes snapshot or totals")
-  Rel(store, db, "Executes SQL")
-  Rel(provider, off, "Fetches label")
-  UpdateLayoutConfig($c4ShapeInRow="3")
+  ContainerDb(db, "Ledger", "SQLite")
+  Component(domain, "Nutrition rules", "domain/ledger.ts", "Portions")
+  Rel(proxy, routes, "HTTP")
+  Rel(routes, codes, "Validate")
+  Rel(routes, provider, "Lookup")
+  Rel(routes, store, "Save or read")
+  Rel(store, domain, "Calculate")
+  Rel(store, db, "SQL")
+  Rel(provider, off, "HTTPS")
+  UpdateLayoutConfig($c4ShapeInRow="2")
 ```
 
 ## How a retry works

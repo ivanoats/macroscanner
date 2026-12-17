@@ -97,6 +97,11 @@ GitHub Actions OIDC. Pull requests run the tests without upload credentials.
 
 ## Verify on iPhone
 
+For an existing deployment with Caddy, use the
+[deployment checks](docs/README.md#deployment-checks). The commands below
+are for a new installation using Tailscale Serve alone. Running them on the
+Caddy host could replace its TCP forwarding rule.
+
 Use a host with Tailscale installed and signed in. Check existing Serve routes
 and owner-only tailnet access before exposing this single-user preview. Leave
 Funnel disabled. Once approved, use the host's actual HTTPS origin without a

@@ -1,6 +1,8 @@
 # ADR 001. Serve one private origin
 
-Status is accepted.
+Accepted with an amendment. [ADR 006](006-private-https.md) updates the
+original proxy rule below. Each browser session still uses one origin.
+The proxy now validates the custom origin before translating it for Hono.
 
 ## Context
 
