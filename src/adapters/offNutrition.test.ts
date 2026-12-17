@@ -96,3 +96,24 @@ it("uses package units without treating the whole package as a serving", () => {
   expect(n.amount).toBe(100);
   expect(n.suggestedAmount).toBeUndefined();
 });
+it.each(["2 x 30 g", "2×30 g", "2 * 30 g", "1,000 g"])(
+  "requires review for ambiguous serving %s",
+  (serving_size) => {
+    const n = nutrition({
+      serving_size,
+      nutrition_data_per: "serving",
+      nutriments: { ...nutriments, "energy-kcal_serving": 120 },
+    });
+    expect(n.conflict).toBe(true);
+    expect(n.unit).toBeUndefined();
+    expect(n.suggestedAmount).toBeUndefined();
+    expect(n.reference).toBe("per100");
+  },
+);
+it("accepts decimal commas but rejects ambiguous digit grouping", () => {
+  const n = nutrition({
+    nutriments: { proteins_100g: "1,000", fat_100g: "1,5" },
+  });
+  expect(n.values.protein).toBeUndefined();
+  expect(n.values.fat).toBe(1.5);
+});

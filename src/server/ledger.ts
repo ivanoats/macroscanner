@@ -52,9 +52,9 @@ export function openLedger(path: string) {
         revision: items.length,
       };
     },
-    save(input: Write): Entry | null {
+    save(input: Write, matchesCatalog = false): Entry | null {
       const request = JSON.stringify(input);
-      const entry = createEntry(input);
+      const entry = createEntry(input, matchesCatalog);
       if (
         insert.run(
           input.id,

@@ -1,7 +1,11 @@
 type Fields = Record<string, unknown>;
 type Unit = "g" | "ml";
 function number(value: unknown) {
-  if (typeof value === "string" && /^\d+(?:[.,]\d+)?$/.test(value.trim()))
+  // A comma followed by three digits can denote thousands or a decimal.
+  if (
+    typeof value === "string" &&
+    /^\d+(?:\.\d+|,\d{1,2})?$/.test(value.trim())
+  )
     value = Number(value.trim().replace(",", "."));
   return typeof value === "number" &&
     Number.isFinite(value) &&
@@ -54,6 +58,9 @@ export function nutrition(product: Fields) {
     ].filter(Boolean),
   );
   const conflict =
+    /\d\s*[x×*]\s*\d/i.test(label) ||
+    (matches.length > 0 && !printed) ||
+    (product.serving_quantity != null && quantity === undefined) ||
     matches.length > 1 ||
     units.size > 1 ||
     (quantity !== undefined && printed !== undefined && quantity !== printed);

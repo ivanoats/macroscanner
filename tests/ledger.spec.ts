@@ -56,26 +56,6 @@ test("manual label is shared across browser contexts and copied from a fresh rea
 test("an imported drink keeps its volume, portion and provenance through reload", async ({
   page,
 }) => {
-  await page.route("**/api/lookup", (route) =>
-    route.fulfill({
-      json: {
-        status: "found",
-        name: "Drink",
-        code: "5449000000996",
-        brand: "Sample",
-        capturedAt: "2026-05-12T00:00:00.000Z",
-        nutrition: {
-          amount: 100,
-          unit: "ml",
-          reference: "per100",
-          values: { kcal: 44, protein: 0, carbs: 11, fat: 0 },
-          label: "1 can (330 ml)",
-          suggestedAmount: 330,
-          conflict: false,
-        },
-      },
-    }),
-  );
   await page.goto("/");
   await page.getByLabel("Ledger date").fill("2026-05-10");
   await page.getByLabel("Barcode number").fill("5449000000996");
@@ -125,6 +105,8 @@ test("partial matches require review and cannot overwrite an edit", async ({
   await page.getByLabel("Serving unit").selectOption("g");
   await page.getByText("Look up").click();
   await expect(page.getByText("Replace form with Second")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByText("Replace form with Second").click();
   await expect(page.getByLabel("Food name")).toHaveValue("First");
   await page.getByText("Log item").click();
   await expect(page.locator(".entry")).toContainText(

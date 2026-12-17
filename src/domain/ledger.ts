@@ -67,7 +67,7 @@ export function resolveServing(v: Label) {
     v.portion === "serving" ? v.quantity : resolved.amount / v.amount;
   return { resolved, per100, nutrients: scale(v, multiplier) };
 }
-export function createEntry(w: Write) {
+export function createEntry(w: Write, matchesCatalog = false) {
   const { id, date, capturedAt, timeZone, label: v } = w;
   const { resolved, per100, nutrients } = resolveServing(v);
   const measure = { amount: v.amount, unit: v.unit };
@@ -96,7 +96,10 @@ export function createEntry(w: Write) {
         { id: "label", measure, label: "Label serving", isDefault: true },
       ],
       provenance: {
-        source: w.catalog && !w.catalog.corrected ? "openfoodfacts" : "manual",
+        source:
+          matchesCatalog && w.catalog && !w.catalog.corrected
+            ? "openfoodfacts"
+            : "manual",
         ...(w.catalog
           ? {
               externalRef: w.catalog.code,

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
 import { barcode } from "../domain/barcode.ts";
-import { lookup } from "../adapters/off.ts";
+import { lookup, type Product } from "../adapters/off.ts";
 
 import { daySchema, writeSchema } from "../domain/ledger.ts";
 import type { openLedger } from "./ledger.ts";
@@ -12,6 +12,10 @@ export function createApp(
   ledger: ReturnType<typeof openLedger>,
 ) {
   const app = new Hono();
+  // Only attribute facts that this server actually returned. Bound memory
+  // and fall back to manual attribution after eviction or a restart.
+  const lookups = new Map<string, Product>();
+
   const host = new URL(origin).host;
   app.use("*", async (c, next) => {
     if (c.req.header("host") !== host) return c.text("Unexpected host", 403);
@@ -38,7 +42,21 @@ export function createApp(
     const input = writeSchema.safeParse(await c.req.json().catch(() => null));
     if (!input.success || input.data.id !== c.req.param("id"))
       return c.json({ status: "invalid" }, 400);
-    const entry = ledger.save(input.data);
+    const { catalog, label } = input.data;
+    const match =
+      catalog && lookups.get(`${catalog.code}:${catalog.capturedAt}`);
+    const original = match?.nutrition;
+    const matchesCatalog =
+      !!original &&
+      match.name === label.name &&
+      original.reference === catalog?.reference &&
+      original.unit === label.unit &&
+      original.amount === label.amount &&
+      original.values.kcal === label.kcal &&
+      original.values.protein === label.protein &&
+      original.values.carbs === label.carbs &&
+      original.values.fat === label.fat;
+    const entry = ledger.save(input.data, matchesCatalog);
     return entry ? c.json(entry) : c.json({ status: "conflict" }, 409);
   });
   app.post("/api/lookup", bodyLimit({ maxSize: 1024 }), async (c) => {
@@ -48,6 +66,11 @@ export function createApp(
     const code = barcode(body?.raw, body?.format);
     if (!code) return c.json({ status: "invalid" }, 400);
     const result = await lookup(code, request);
+    if (result.status === "found") {
+      lookups.set(`${result.code}:${result.capturedAt}`, result);
+      const first = lookups.keys().next();
+      if (lookups.size > 256 && !first.done) lookups.delete(first.value);
+    }
     return c.json(result, result.status === "unavailable" ? 503 : 200);
   });
   app.use("/*", serveStatic({ root: "./dist" }));

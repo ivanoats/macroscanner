@@ -368,7 +368,12 @@ export function Ledger({ product }: { product?: Product }) {
               <button
                 type="button"
                 className={button({ variant: "secondary" })}
-                onClick={() => loadProduct(product)}
+                onClick={() => {
+                  if (
+                    window.confirm("Discard your edits and replace this label?")
+                  )
+                    loadProduct(product);
+                }}
               >
                 Replace form with {product.name}
               </button>
