@@ -1,4 +1,8 @@
 import { z } from "zod";
+
+// Skip Zod's dynamic-code probe before building schemas under the browser CSP.
+if (typeof window !== "undefined") z.config({ jitless: true });
+
 const MAX_NUTRIENT = 1e9;
 const nutrient = z.number().nonnegative().max(MAX_NUTRIENT);
 const amount = z.number().positive().min(0.000001).max(1e9);
