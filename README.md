@@ -89,7 +89,9 @@ temporary SQLite file.
 ### Code coverage
 
 Run `npm run test:coverage` to generate `coverage/lcov.info`. The badge tracks
-Vitest coverage across the TypeScript source, including UI files. Playwright
+Vitest coverage across the TypeScript source. React Testing Library exercises the
+ledger and lookup flows in jsdom. Scanner tests simulate camera and decoder
+responses. Aim for about 80% coverage across the app. Playwright
 runs separately. Only pushes to `main` report coverage to DeepSource using
 GitHub Actions OIDC. Pull requests run the tests without upload credentials.
 

@@ -1,13 +1,10 @@
 import { button, card, fieldInput } from "../../styled-system/recipes";
 import { Ledger } from "./Ledger.tsx";
-import { createRoot } from "react-dom/client";
 import { useRef, useState, useEffect } from "react";
 import { barcode, type Barcode } from "../domain/barcode.ts";
 import type { Result } from "../adapters/off.ts";
-import "../../styled-system/verdant.css";
-import "./style.css";
 
-function App() {
+export function App() {
   const video = useRef<HTMLVideoElement>(null);
   const session = useRef<AbortController | null>(null);
   const [raw, setRaw] = useState("");
@@ -162,7 +159,9 @@ function App() {
                   setEight("");
                 }}
               />
-              <button className={button()}>Look up</button>
+              <button type="submit" className={button()}>
+                Look up
+              </button>
             </div>
             {length === 8 && (
               <select
@@ -201,4 +200,3 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);

@@ -15,7 +15,9 @@
     "migrate": "node src/server/migrate.ts",
     "pretypecheck": "panda codegen",
     "prebuild": "panda codegen && panda cssgen -m -o styled-system/verdant.css",
-    "test:coverage": "vitest run src --coverage --coverage.reporter=text --coverage.reporter=lcov --coverage.include=src/**/*.ts --coverage.include=src/**/*.tsx"
+    "test:coverage": "vitest run src --coverage --coverage.reporter=text --coverage.reporter=lcov --coverage.include=src/**/*.ts --coverage.include=src/**/*.tsx",
+    "pretest": "panda codegen",
+    "pretest:coverage": "panda codegen"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
@@ -30,11 +32,14 @@
     "@pandacss/preset-base": "^2.7.0",
     "@playwright/test": "^1.66.0",
     "@sustainablewebsites/verdant-design": "^0.1.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "5.1.2",
     "bwip-js": "^4.11.4",
+    "jsdom": "^29.1.1",
     "prettier": "^3.10.3",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
