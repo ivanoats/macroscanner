@@ -563,6 +563,24 @@ it("retries a target write with its original key and shows any newer targets", a
   );
 });
 
+it("hides stale targets after closing an unconfirmed save until refresh", async () => {
+  await screen.findByText("Set targets");
+  click("Set targets");
+  change("Calories (kcal)", "2050");
+  settingsRequest.mockRejectedValueOnce(new Error("lost response"));
+  click("Save targets");
+  await screen.findByText("Retry save");
+  click("Close");
+  screen.getByText(/Save unconfirmed/);
+  expect(screen.queryByText("Set targets")).toBeNull();
+  settingsRequest.mockResolvedValueOnce(
+    Response.json({ revision: 1, targets: { ...noTargets, kcal: 2050 } }),
+  );
+  click("Refresh");
+  await screen.findByText("of 2050 kcal");
+  screen.getByText("Edit targets");
+});
+
 it("keeps the ledger usable when settings cannot be read", async () => {
   await screen.findByText("Set targets");
   settingsRequest.mockResolvedValueOnce(new Response(null, { status: 503 }));

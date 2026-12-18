@@ -197,7 +197,7 @@ function TargetEditor({
       )}
       {error && <p role="alert">{error}</p>}
       <div className="row">
-        <button className={button()} disabled={busy || !changed}>
+        <button type="submit" className={button()} disabled={busy || !changed}>
           {pending ? "Retry save" : saveLabel}
         </button>
         <button
@@ -206,7 +206,7 @@ function TargetEditor({
           disabled={busy}
           onClick={() =>
             onClose(
-              undefined,
+              pending ? undefined : settings,
               pending ? "Save unconfirmed. Refresh to check your targets." : "",
             )
           }
@@ -288,14 +288,15 @@ export function DailyTotals({
               settings={settings}
               onConflict={setSettings}
               onClose={(saved, message) => {
-                if (saved) setSettings(saved);
+                setSettings(saved);
                 setNotice(message ?? "");
-                restoreFocus.current = true;
+                restoreFocus.current = Boolean(saved);
                 onEditing(false);
               }}
             />
           ) : (
             <button
+              type="button"
               ref={toggle}
               className={button({ variant: "secondary" })}
               disabled={disabled}
