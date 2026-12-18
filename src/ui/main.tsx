@@ -9,6 +9,7 @@ export function App() {
   const session = useRef<AbortController | null>(null);
   const [raw, setRaw] = useState("");
   const [eight, setEight] = useState("");
+  const [restored, setRestored] = useState(false);
   const [active, setActive] = useState(false);
   const [message, setMessage] = useState("");
   const [product, setProduct] =
@@ -20,6 +21,11 @@ export function App() {
     setMessage("");
   }
   useEffect(() => {
+    function reviewRestore() {
+      cancel();
+      setRestored(true);
+    }
+    window.addEventListener("macroscan-restored", reviewRestore);
     function hide() {
       if (document.hidden) cancel();
     }
@@ -29,6 +35,7 @@ export function App() {
       session.current?.abort();
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", cancel);
+      window.removeEventListener("macroscan-restored", reviewRestore);
     };
   }, []);
   async function lookup(code: Barcode | null) {
@@ -115,7 +122,24 @@ export function App() {
           MacroScan
         </strong>
       </header>
-      <div className="layout">
+      {restored && (
+        <section role="alert" className={card()}>
+          <h2>Ledger restored</h2>
+          <p>
+            This tab shows old data. Note any pending changes below before
+            reloading. Compare them with the restored day before logging
+            anything again.
+          </p>
+          <button
+            type="button"
+            className={button()}
+            onClick={() => window.location.reload()}
+          >
+            Reload ledger
+          </button>
+        </section>
+      )}
+      <div className="layout" inert={restored}>
         <div>
           <h1>Food log</h1>
           <Ledger product={product} />

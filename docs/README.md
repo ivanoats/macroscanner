@@ -1,7 +1,7 @@
 # MacroScan architecture
 
 MacroScan records portions of packaged food for one person. The diagrams cover
-the deployed Phase 2 preview. The [specification](../SPEC.md) also describes
+the Phase 3 preview. The [specification](../SPEC.md) also describes
 future changes. See the [architecture decision log](ADL.md) for the reasons
 behind the current boundaries.
 
@@ -36,8 +36,8 @@ C4Context
 
 The browser decodes camera frames locally. The UI and API share one origin
 at either private URL. Tailscale Serve forwards encrypted traffic to Caddy.
-Only the Node process opens the ledger, which lives outside the static
-directory. Local development can use the loopback server directly.
+The Node service and [host recovery command](recovery.md) share a local
+ledger outside the static directory. Restore requires the service to stop. Local development can use the loopback server directly.
 
 ```mermaid
 ---
@@ -52,12 +52,16 @@ C4Container
   Container(serve, "Private listener", "Tailscale Serve", "Forwards TCP")
   Container(proxy, "HTTPS proxy", "Caddy", "TLS and origin checks")
   ContainerDb(db, "Ledger", "SQLite", "Entries and retry receipts")
+  Container(recovery, "Host recovery", "Node.js CLI", "Daily backup and offline restore")
+  ContainerDb(bundle, "Private backup", "SQLite and JSON", "Verified snapshots")
   Container(server, "App server", "Node.js and Hono", "Assets and API")
   System_Ext(off, "Open Food Facts", "Product and nutrients")
   Rel(web, serve, "HTTPS")
   Rel(serve, proxy, "Raw TCP")
   Rel(proxy, server, "Loopback HTTP")
   Rel(server, db, "SQL")
+  Rel(recovery, db, "Snapshot or replace")
+  Rel(recovery, bundle, "Write or verify")
   Rel(server, off, "HTTPS")
   UpdateLayoutConfig($c4ShapeInRow="2")
 ```

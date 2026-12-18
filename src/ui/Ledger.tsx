@@ -1,3 +1,4 @@
+import { ledgerFetch } from "./ledgerFetch.ts";
 import { button, card, fieldInput } from "../../styled-system/recipes";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -31,7 +32,7 @@ function today() {
     .slice(0, 10);
 }
 async function getDay(date: string) {
-  const res = await fetch(`/api/days/${date}`, {
+  const res = await ledgerFetch(`/api/days/${date}`, {
     cache: "no-store",
     signal: AbortSignal.timeout(15000),
   });
@@ -769,6 +770,12 @@ export function Ledger({ product }: { product?: Product }) {
               </button>
             )}
           </p>
+        )}
+        {pending && (
+          <output>
+            One pending change on this device. Backups include only saved
+            changes.
+          </output>
         )}
         {pending && !editing && !busy && (
           <button

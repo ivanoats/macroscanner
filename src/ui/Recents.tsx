@@ -1,3 +1,4 @@
+import { ledgerFetch } from "./ledgerFetch.ts";
 import { useEffect, useState } from "react";
 import { button, card } from "../../styled-system/recipes";
 import {
@@ -19,7 +20,7 @@ export function Recents({ day, disabled, repeat }: Readonly<Props>) {
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      const response = await fetch("/api/recent", {
+      const response = await ledgerFetch("/api/recent", {
         cache: "no-store",
         signal: controller.signal,
       });

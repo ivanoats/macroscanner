@@ -396,3 +396,26 @@ test("manual confirmation cannot overwrite a newer copy in another tab", async (
   await page.getByText("Copy new entries").click();
   await expect(page.getByText("No new entries to copy.")).toBeVisible();
 });
+
+test("a restored ledger pauses the old tab and starts fresh copy history", async ({
+  page,
+}) => {
+  await page.context().grantPermissions(["clipboard-write"]);
+  await page.goto("/");
+  await page.getByText("Copy day").click();
+  await expect(page.getByText("Day copied", { exact: true })).toBeVisible();
+  await page.route("**/api/**", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "x-macroscan-generation": "1234" },
+    });
+  });
+  await page.getByText("Refresh", { exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Ledger restored" }),
+  ).toBeVisible();
+  await page.getByText("Reload ledger").click();
+  await page.getByText("Copy new entries").click();
+  await expect(page.getByText(/Use Copy day first/)).toBeVisible();
+});

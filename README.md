@@ -82,7 +82,7 @@ the saved values beside your draft. **Cancel** keeps the saved values.
 **Replace targets** saves your entire draft, including any blank fields.
 
 Logging, editing and saving targets require a connection to the server.
-Replacing a food, deleting arbitrary entries and full backup recovery are still planned.
+Replacing a food and deleting arbitrary entries are still planned.
 
 ## Copy food logs into chat
 
@@ -99,6 +99,14 @@ copying fails, select and copy the displayed text before tapping **I copied it**
 Use **Copy item** on a logged row for a single portion. If a refresh fails
 or a save is unconfirmed, **Copy partial day** includes only the visible
 entries. Both options leave the day's copy history unchanged.
+
+## Back up and restore
+
+Run `npm run backup` on the host to write a verified SQLite and JSON bundle.
+Only committed changes are included. Check every device for pending saves.
+Preview an import with `npm run restore -- /path/to/ledger.json`.
+See [Backup and recovery](docs/recovery.md) for daily scheduling, off-host
+storage, confirmed replacement and rollback.
 
 ## Run locally
 

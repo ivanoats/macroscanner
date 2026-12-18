@@ -1,3 +1,4 @@
+import { ledgerLock } from "./ledgerLock.ts";
 import { DatabaseSync } from "node:sqlite";
 import { closeSync, mkdirSync, openSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
@@ -116,6 +117,16 @@ export const dayChangesQuery = `SELECT
 export function openLedger(path: string) {
   if (path !== ":memory:")
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const lock = ledgerLock(path);
+  try {
+    return connect(path, () => lock?.close());
+  } catch (error) {
+    lock?.close();
+    throw error;
+  }
+}
+
+function connect(path: string, release: () => void) {
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
@@ -220,7 +231,13 @@ export function openLedger(path: string) {
     return row ? decode(row) : null;
   }
   return {
-    close: () => db.close(),
+    generation: String(
+      db.prepare("PRAGMA application_id").get()?.application_id,
+    ),
+    close() {
+      db.close();
+      release();
+    },
     settings,
     saveSettings(input: SettingsWrite) {
       return transaction(() => {

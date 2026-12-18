@@ -1,0 +1,23 @@
+import { existsSync, realpathSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+// Lock a stable sibling, never the inode that restore will replace. SQLite
+// releases the transaction on process exit, including a crashed launch agent.
+export function ledgerLock(path: string, exclusive = false) {
+  if (path === ":memory:") return;
+  const file = existsSync(path) ? realpathSync(path) : path;
+  const lock = new DatabaseSync(`${file}.guard.db`);
+  try {
+    lock.exec(
+      exclusive
+        ? "BEGIN EXCLUSIVE"
+        : "BEGIN; SELECT count(*) FROM sqlite_schema",
+    );
+    return lock;
+  } catch (cause) {
+    lock.close();
+    throw new Error("Ledger in use. Stop the service before restoring.", {
+      cause,
+    });
+  }
+}
