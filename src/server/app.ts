@@ -9,6 +9,7 @@ import {
   writeSchema,
   repeatSchema,
   undoSchema,
+  editSchema,
 } from "../domain/ledger.ts";
 import type { openLedger } from "./ledger.ts";
 const contentSecurityPolicy = [
@@ -71,11 +72,21 @@ export function createApp(
     if (!parsed.success || parsed.data.id !== c.req.param("id"))
       return c.json({ status: "invalid" }, 400);
     return ledger.undo(parsed.data)
-      ? c.json({ status: "deleted", revision: 2 })
+      ? c.json({
+          status: "deleted",
+          revision: parsed.data.expectedRevision + 1,
+        })
       : c.json({ status: "conflict" }, 409);
   });
   app.put("/api/entries/:id", bodyLimit({ maxSize: 8192 }), async (c) => {
     const body = await c.req.json().catch(() => null);
+    const edit = editSchema.safeParse(body);
+    if (edit.success && edit.data.id === c.req.param("id")) {
+      const result = ledger.edit(edit.data);
+      if (result.status === "conflict") return c.json(result, 409);
+      if (result.status === "invalid") return c.json(result, 400);
+      return c.json(result.entry);
+    }
     const repeat = repeatSchema.safeParse(body);
     if (repeat.success && repeat.data.id === c.req.param("id")) {
       const entry = ledger.repeat(repeat.data);

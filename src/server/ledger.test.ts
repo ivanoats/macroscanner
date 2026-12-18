@@ -354,3 +354,234 @@ it("keeps the latest portion per barcode alias or distinct manual label", () => 
     ledger.close();
   }
 });
+
+it("edits from saved facts, moves the day, and rejects stale edits or altered receipts", async () => {
+  const ledger = openLedger(":memory:");
+  const origin = "http://127.0.0.1:3001";
+  const app = createApp(origin, vi.fn(), ledger);
+  const put = (body: object) =>
+    app.request(`${origin}/api/entries/${input.id}`, {
+      method: "PUT",
+      headers: {
+        host: new URL(origin).host,
+        origin,
+        "content-type": "application/json",
+        "x-macroscan": "1",
+      },
+      body: JSON.stringify(body),
+    });
+  try {
+    const original = ledger.save(
+      {
+        ...input,
+        label: { ...input.label, confirmed: true, kcal: 180, amount: 45 },
+        catalog: {
+          code: "041303001233",
+          capturedAt: input.capturedAt,
+          reference: "serving",
+          corrected: false,
+        },
+      },
+      true,
+    );
+    const edit = {
+      id: input.id,
+      key: crypto.randomUUID(),
+      expectedRevision: 1,
+      date: "2026-11-01",
+      quantity: 1.5,
+      portion: "serving",
+    };
+    for (const invalid of [
+      { quantity: 0 },
+      { portion: "ml" },
+      { date: "2026-02-30" },
+      { snapshot: {} },
+      { expectedRevision: 0 },
+    ]) {
+      expect((await put({ ...edit, ...invalid })).status).toBe(400);
+    }
+    expect((await put({ ...edit, key: input.key })).status).toBe(409);
+    const saved = await (await put(edit)).json();
+    expect(saved).toMatchObject({
+      ...original,
+      date: edit.date,
+      revision: 2,
+      portion: { quantity: 1.5, unit: "serving", servingId: "label" },
+      resolved: { amount: 67.5, unit: "g" },
+      nutrients: { ...original?.nutrients, kcal: 270 },
+    });
+    expect(ledger.day(input.date)).toMatchObject({
+      revision: 2,
+      entries: [],
+      totals: { kcal: 0 },
+    });
+    expect(ledger.day(edit.date)).toMatchObject({
+      revision: 1,
+      entries: [saved],
+      totals: { kcal: 270 },
+    });
+    expect(ledger.recent()).toEqual([saved]);
+    const stale = await put({ ...edit, key: crypto.randomUUID(), quantity: 3 });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ status: "conflict", current: saved });
+    expect((await put({ ...edit, quantity: 2 })).status).toBe(409);
+    const second = await (
+      await put({
+        ...edit,
+        key: crypto.randomUUID(),
+        quantity: 30,
+        portion: "g",
+        expectedRevision: 2,
+      })
+    ).json();
+    expect(second).toMatchObject({
+      revision: 3,
+      nutrients: { kcal: 120 },
+      snapshot: original?.snapshot,
+    });
+    expect(await (await put(edit)).json()).toEqual(saved);
+    expect(ledger.day(edit.date)).toMatchObject({
+      revision: 2,
+      entries: [second],
+    });
+    expect(
+      ledger.save({ ...input, id: crypto.randomUUID(), key: edit.key }),
+    ).toBeNull();
+    const repeat = {
+      id: crypto.randomUUID(),
+      key: crypto.randomUUID(),
+      expectedRevision: 0 as const,
+      date: input.date,
+      capturedAt: input.capturedAt,
+      timeZone: "UTC",
+      repeatOf: input.id,
+      sourceRevision: 3,
+    };
+    expect(ledger.repeat({ ...repeat, sourceRevision: 1 })).toBeNull();
+    expect(ledger.repeat(repeat)).toMatchObject({
+      revision: 1,
+      nutrients: second.nutrients,
+    });
+    expect(
+      ledger.edit({
+        ...edit,
+        id: repeat.id,
+        key: crypto.randomUUID(),
+        portion: "oz",
+        quantity: 1,
+      }),
+    ).toMatchObject({
+      status: "saved",
+      entry: { revision: 2, resolved: { amount: 28.349523125, unit: "g" } },
+    });
+    const undo = {
+      id: repeat.id,
+      key: crypto.randomUUID(),
+      expectedRevision: 2,
+    };
+    expect(ledger.undo({ ...undo, expectedRevision: 1 })).toBe(false);
+    expect(ledger.undo(undo)).toBe(true);
+    expect(ledger.day(edit.date)).toMatchObject({
+      revision: 4,
+      entries: [second],
+    });
+    expect(
+      ledger.edit({
+        ...edit,
+        id: repeat.id,
+        key: crypto.randomUUID(),
+        portion: "g",
+        expectedRevision: 2,
+      }),
+    ).toEqual({ status: "conflict", current: null });
+  } finally {
+    ledger.close();
+  }
+});
+
+it("upgrades a v2 ledger without losing deleted repeats or edit history across restarts", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ledger-v2-"));
+  const path = join(dir, "ledger.db");
+  try {
+    const db = new DatabaseSync(path);
+    db.exec(`
+      CREATE TABLE entries(id TEXT PRIMARY KEY,day TEXT NOT NULL,snapshot TEXT NOT NULL,mutation_key TEXT UNIQUE NOT NULL,request TEXT NOT NULL) STRICT;
+      CREATE TABLE deletions(entry_id TEXT PRIMARY KEY REFERENCES entries(id),mutation_key TEXT UNIQUE NOT NULL,request TEXT NOT NULL) STRICT;
+      CREATE VIEW active_entries AS SELECT rowid AS sequence,* FROM entries WHERE NOT EXISTS (SELECT 1 FROM deletions WHERE entry_id=entries.id);
+      PRAGMA user_version=2;`);
+    const insert = db.prepare("INSERT INTO entries VALUES(?,?,?,?,?)");
+    const original = createEntry(input);
+    insert.run(
+      input.id,
+      input.date,
+      JSON.stringify(original),
+      input.key,
+      JSON.stringify(input),
+    );
+    const id = crypto.randomUUID();
+    const undo = { id, key: crypto.randomUUID(), expectedRevision: 1 };
+    insert.run(
+      id,
+      input.date,
+      JSON.stringify({ ...original, id, repeatOf: input.id }),
+      crypto.randomUUID(),
+      "{}",
+    );
+    db.prepare("INSERT INTO deletions VALUES(?,?,?)").run(
+      id,
+      undo.key,
+      JSON.stringify(undo),
+    );
+    db.close();
+    const ledger = openLedger(path);
+    const edit = {
+      id: input.id,
+      key: crypto.randomUUID(),
+      expectedRevision: 1,
+      date: input.date,
+      quantity: 2,
+      portion: "serving" as const,
+    };
+    try {
+      expect(ledger.day(input.date)).toMatchObject({
+        entries: [original],
+        revision: 3,
+      });
+      expect(ledger.edit({ ...edit, key: undo.key }).status).toBe("conflict");
+      expect(ledger.edit(edit).status).toBe("saved");
+    } finally {
+      ledger.close();
+    }
+    const reopened = openLedger(path);
+    try {
+      expect(reopened.undo(undo)).toBe(true);
+      expect(reopened.edit(edit)).toMatchObject({
+        status: "saved",
+        entry: { revision: 2 },
+      });
+      expect(reopened.save(input)).toEqual(original);
+      expect(reopened.day(input.date)).toMatchObject({
+        revision: 4,
+        totals: { kcal: 0.8 },
+      });
+    } finally {
+      reopened.close();
+    }
+    const copies = readdirSync(dir).filter((name) =>
+      name.startsWith("ledger.db.v2-"),
+    );
+    expect(copies).toHaveLength(1);
+    const backup = new DatabaseSync(join(dir, copies[0]), { readOnly: true });
+    try {
+      expect(backup.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
+      expect(
+        backup.prepare("SELECT snapshot FROM active_entries").get()?.snapshot,
+      ).toBe(JSON.stringify(original));
+    } finally {
+      backup.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

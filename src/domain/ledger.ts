@@ -83,13 +83,19 @@ export const repeatSchema = writeSchema
   .omit({ label: true, catalog: true })
   .extend({
     repeatOf: z.uuid(),
-    sourceRevision: z.literal(1),
+    sourceRevision: z.int().positive(),
   });
 export const undoSchema = z.strictObject({
   id: z.uuid(),
   key: z.uuid(),
-  expectedRevision: z.literal(1),
+  expectedRevision: z.int().positive(),
 });
+export const editSchema = undoSchema.extend({
+  date: daySchema,
+  quantity: amount,
+  portion: labelSchema.shape.portion,
+});
+export type Edit = z.infer<typeof editSchema>;
 export type Repeat = z.infer<typeof repeatSchema>;
 export type Undo = z.infer<typeof undoSchema>;
 type Label = z.infer<typeof labelSchema>;
@@ -122,7 +128,7 @@ export function createEntry(w: Write, matchesCatalog = false) {
     date,
     capturedAt,
     timeZone,
-    revision: 1 as const,
+    revision: 1,
     resolved,
     nutrients,
     portion: {
@@ -160,6 +166,36 @@ export function createEntry(w: Write, matchesCatalog = false) {
   };
 }
 export type Entry = ReturnType<typeof createEntry> & { repeatOf?: string };
+// Editing never accepts new label facts, provenance or capture timestamps.
+export function reviseEntry(
+  entry: Entry,
+  edit: Pick<Edit, "date" | "quantity" | "portion">,
+): Entry | null {
+  const { basis, nutrients } = entry.snapshot.facts.original;
+  const label = labelSchema.safeParse({
+    ...basis,
+    ...nutrients,
+    name: entry.snapshot.name,
+    confirmed: false,
+    quantity: edit.quantity,
+    portion: edit.portion,
+  });
+  if (!label.success) return null;
+  const scaled = resolveServing(label.data);
+  return {
+    ...entry,
+    date: edit.date,
+    revision: entry.revision + 1,
+    portion: {
+      quantity: edit.quantity,
+      unit: edit.portion,
+      ...(edit.portion === "serving" ? { servingId: "label" } : {}),
+    },
+    resolved: scaled.resolved,
+    nutrients: scaled.nutrients,
+  };
+}
+
 export function total(entries: Entry[]) {
   const result = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
   for (const { nutrients } of entries) {

@@ -9,12 +9,12 @@ import {
   portionText,
   markdown,
   type Day,
-  type Write,
-  type Repeat,
-  type Undo,
+  type Edit,
   type Entry,
 } from "../domain/ledger.ts";
 
+import { sendEntry, type EntryMutation } from "./entryRequest.ts";
+import { EntryEditor } from "./EntryEditor.tsx";
 import { Recents } from "./Recents.tsx";
 import type { Product } from "../adapters/off.ts";
 function today() {
@@ -109,7 +109,7 @@ export function Ledger({ product }: { product?: Product }) {
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState<Write | Repeat | Undo>();
+  const [pending, setPending] = useState<EntryMutation>();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [copy, setCopy] = useState("");
@@ -117,7 +117,15 @@ export function Ledger({ product }: { product?: Product }) {
   const sequence = useRef(0);
   const saving = useRef(false);
   const [imported, setImported] = useState<Product | null>(null);
-  const locked = busy || Boolean(pending);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [undoEdit, setUndoEdit] = useState<Edit | null>(null);
+  const locked = busy || Boolean(pending) || Boolean(editId);
+  async function finishEdit(destination?: string) {
+    setEditId(null);
+    if (!destination) return;
+    if (destination !== date) setDate(destination);
+    else await refresh(destination);
+  }
   const initial = useRef(blank);
   const panel = useRef<HTMLFormElement>(null);
   function clearImport() {
@@ -221,7 +229,7 @@ export function Ledger({ product }: { product?: Product }) {
       },
     );
   }
-  async function submit(write: Write | Repeat | Undo) {
+  async function submit(write: EntryMutation) {
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
@@ -231,12 +239,7 @@ export function Ledger({ product }: { product?: Product }) {
     setPending(write);
     setError("");
     try {
-      const response = await fetch(`/api/entries/${write.id}`, {
-        method: write.expectedRevision === 1 ? "DELETE" : "PUT",
-        signal: AbortSignal.timeout(15000),
-        headers: { "Content-Type": "application/json", "X-MacroScan": "1" },
-        body: JSON.stringify(write),
-      });
+      const response = await sendEntry(write);
       if ([400, 404, 409, 422].includes(response.status)) {
         setPending(undefined);
         if (!("label" in write)) {
@@ -258,9 +261,14 @@ export function Ledger({ product }: { product?: Product }) {
       setEditing(false);
       setForm(blank);
       clearImport();
+      if ("quantity" in write) {
+        setUndoEdit(null);
+        await finishEdit(write.date);
+        return;
+      }
       const fresh = await refresh(date);
       if (!fresh) return;
-      if (write.expectedRevision === 1) {
+      if (!("date" in write)) {
         setNotice("Repeat undone.");
       } else if (!fresh.entries.some((entry) => entry.id === write.id)) {
         setNotice("This entry was saved and later removed.");
@@ -269,7 +277,7 @@ export function Ledger({ product }: { product?: Product }) {
       }
     } catch {
       setError(
-        write.expectedRevision === 1
+        write.expectedRevision > 0
           ? "Undo not confirmed. Retry to check the result."
           : "Save not confirmed. Retry this same entry to avoid duplicates.",
       );
@@ -502,24 +510,71 @@ export function Ledger({ product }: { product?: Product }) {
                 ? "Label confirmed"
                 : "Unverified"}
             </small>
-            {entry.repeatOf && !editing && (
-              <div>
-                <button
-                  type="button"
-                  className={button({ variant: "secondary" })}
-                  disabled={locked}
-                  aria-label={`Undo repeat ${entry.snapshot.name}, ${portionText(entry)}`}
-                  onClick={() =>
-                    submit({
-                      id: entry.id,
-                      key: crypto.randomUUID(),
-                      expectedRevision: entry.revision,
-                    })
-                  }
-                >
-                  Undo repeat
-                </button>
-              </div>
+            {editId === entry.id ? (
+              <EntryEditor
+                entry={entry}
+                onClose={finishEdit}
+                onSaved={(saved) => {
+                  setUndoEdit({
+                    id: entry.id,
+                    key: crypto.randomUUID(),
+                    expectedRevision: saved.revision,
+                    date: entry.date,
+                    quantity: entry.portion.quantity,
+                    portion: entry.portion.unit,
+                  });
+                  return finishEdit(saved.date);
+                }}
+              />
+            ) : (
+              !editing &&
+              !editId && (
+                <div className="entry-actions">
+                  <button
+                    type="button"
+                    className={button({ variant: "secondary" })}
+                    disabled={locked}
+                    aria-label={`Edit ${entry.snapshot.name}, ${portionText(entry)}`}
+                    onClick={() => {
+                      setError("");
+                      setCopy("");
+                      setFallback("");
+                      setNotice("");
+                      setEditId(entry.id);
+                    }}
+                  >
+                    Edit
+                  </button>
+                  {undoEdit?.id === entry.id &&
+                    undoEdit.expectedRevision === entry.revision && (
+                      <button
+                        type="button"
+                        className={button({ variant: "secondary" })}
+                        disabled={locked}
+                        onClick={() => submit(undoEdit)}
+                      >
+                        Undo edit
+                      </button>
+                    )}
+                  {entry.repeatOf && (
+                    <button
+                      type="button"
+                      className={button({ variant: "secondary" })}
+                      disabled={locked}
+                      aria-label={`Undo repeat ${entry.snapshot.name}, ${portionText(entry)}`}
+                      onClick={() =>
+                        submit({
+                          id: entry.id,
+                          key: crypto.randomUUID(),
+                          expectedRevision: entry.revision,
+                        })
+                      }
+                    >
+                      Undo repeat
+                    </button>
+                  )}
+                </div>
+              )
             )}
           </div>
         ))}
@@ -589,12 +644,12 @@ export function Ledger({ product }: { product?: Product }) {
           className={button()}
           onClick={() => submit(pending)}
         >
-          {pending.expectedRevision === 1 ? "Retry undo" : "Retry save"}
+          {pending.expectedRevision > 0 ? "Retry undo" : "Retry save"}
         </button>
       )}
       {day?.date === date && renderDay(day)}
       <span aria-live="polite">{notice}</span>
-      {!editing ? (
+      {!editId && !editing && (
         <>
           <div className="row actions">
             <button
@@ -616,7 +671,8 @@ export function Ledger({ product }: { product?: Product }) {
             <Recents day={day} disabled={locked} repeat={repeat} />
           )}
         </>
-      ) : (
+      )}
+      {editing && (
         <form
           ref={panel}
           className={card()}

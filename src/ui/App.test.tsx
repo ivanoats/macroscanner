@@ -6,6 +6,7 @@ import { scan } from "../adapters/scanner.ts";
 import { barcode } from "../domain/barcode.ts";
 import {
   createEntry,
+  reviseEntry,
   total,
   type Entry,
   type Write,
@@ -46,10 +47,21 @@ beforeEach(() => {
   });
   save.mockImplementation((body: string) => {
     const data = JSON.parse(body);
+    if (data.expectedRevision > 0) {
+      const index = entries.findIndex((entry) => entry.id === data.id);
+      const current = entries[index];
+      if (current?.revision !== data.expectedRevision)
+        return Promise.resolve(Response.json({ current }, { status: 409 }));
+      const updated = reviseEntry(current, data);
+      if (!updated) return Promise.resolve(new Response(null, { status: 400 }));
+      entries[index] = updated;
+      return Promise.resolve(Response.json(updated));
+    }
     const source = entries.find((entry) => entry.id === data.repeatOf);
     const entry = source
       ? {
           ...source,
+          revision: 1,
           id: data.id,
           date: data.date,
           capturedAt: data.capturedAt,
@@ -322,4 +334,60 @@ it("reports a replayed receipt for a repeat already removed elsewhere", async ()
   click("Repeat Spread, 25 g");
   await screen.findByText("This entry was saved and later removed.");
   expect(screen.queryByText("Portion logged.")).toBeNull();
+});
+
+async function editSpread() {
+  search();
+  await screen.findByDisplayValue("Spread");
+  click("Log item");
+  await screen.findByRole("button", { name: "Edit Spread, 25 g" });
+  click("Edit Spread, 25 g");
+}
+it("previews only compatible portions, cancels, then retries and undoes an edit", async () => {
+  await editSpread();
+  expect(screen.queryByRole("option", { name: "mL" })).toBeNull();
+  change("Quantity", "0");
+  expect(screen.getByText("Save changes").hasAttribute("disabled")).toBe(true);
+  change("Quantity", "1");
+  change("Portion unit", "oz");
+  screen.getByText(/Your edit .*142 kcal/);
+  click("Cancel");
+  expect(save).toHaveBeenCalledTimes(1);
+  click("Edit Spread, 25 g");
+  click("1.5×");
+  screen.getByText(/Your edit .*150 g .*750 kcal/);
+  save.mockRejectedValueOnce(new Error("Lost connection"));
+  click("Save changes");
+  await screen.findByText(/Edit not confirmed/);
+  click("Retry edit");
+  await screen.findByText("Undo edit");
+  expect(save.mock.calls[1]).toEqual(save.mock.calls[2]);
+  expect(JSON.parse(save.mock.calls[1][0])).toEqual({
+    id: JSON.parse(save.mock.calls[0][0]).id,
+    key: expect.any(String),
+    date: expect.any(String),
+    expectedRevision: 1,
+    quantity: 1.5,
+    portion: "serving",
+  });
+  click("Undo edit");
+  await screen.findByRole("button", { name: "Edit Spread, 25 g" });
+  expect(screen.queryByText("Undo edit")).toBeNull();
+  expect(lookup).toHaveBeenCalledOnce();
+});
+
+it("keeps rejected edits visible and refreshes after an entry disappears", async () => {
+  await editSpread();
+  change("Entry date", "2026-11-01");
+  change("Quantity", "50");
+  save.mockResolvedValueOnce(new Response(null, { status: 400 }));
+  click("Save changes");
+  await screen.findByText(/Check the portion/);
+  save.mockResolvedValueOnce(Response.json({ current: null }, { status: 409 }));
+  click("Save changes");
+  await screen.findByText(/entry was removed/);
+  screen.getByText(/Your edit .*2026-11-01 .*50 g/);
+  click("Discard draft and refresh");
+  await screen.findByText("Daily totals");
+  expect(screen.queryByText("Save changes")).toBeNull();
 });

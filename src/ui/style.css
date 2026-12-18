@@ -178,3 +178,9 @@ a:focus-visible {
   min-width: 0;
   flex: 1 1 10rem;
 }
+.entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-2);
+}
