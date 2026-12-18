@@ -1,10 +1,10 @@
 import { it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync, readdirSync, statSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "./app.ts";
-import { openLedger } from "./ledger.ts";
+import { openLedger, dayQuery, dayChangesQuery } from "./ledger.ts";
 import {
   writeSchema,
   createEntry,
@@ -582,6 +582,126 @@ it("upgrades a v2 ledger without losing deleted repeats or edit history across r
       backup.close();
     }
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("holds a write lock before copying a legacy database", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ledger-lock-"));
+  const path = join(dir, "ledger.db");
+  const rival = new DatabaseSync(path);
+  rival.exec(
+    "PRAGMA busy_timeout=0; CREATE TABLE entries(id TEXT PRIMARY KEY,day TEXT NOT NULL,snapshot TEXT NOT NULL,mutation_key TEXT UNIQUE NOT NULL,request TEXT NOT NULL) STRICT; PRAGMA user_version=1;",
+  );
+  const prepare = DatabaseSync.prototype.prepare;
+  let checked = false;
+  const spy = vi
+    .spyOn(DatabaseSync.prototype, "prepare")
+    .mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql.startsWith("VACUUM INTO")) {
+        expect(() => rival.exec("BEGIN IMMEDIATE")).toThrow(/locked/);
+        checked = true;
+      }
+      return prepare.call(this, sql);
+    });
+  try {
+    openLedger(path).close();
+    expect(checked).toBe(true);
+    rival.exec("BEGIN IMMEDIATE; ROLLBACK");
+  } finally {
+    spy.mockRestore();
+    rival.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("uses date indexes for day rows and revision counts while keeping logging order", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ledger-index-"));
+  const path = join(dir, "ledger.db");
+  openLedger(path).close();
+  const legacy = new DatabaseSync(path);
+  legacy.exec("DROP INDEX entries_by_day");
+  legacy.close();
+  const ledger = openLedger(path);
+  try {
+    const other = {
+      ...input,
+      id: crypto.randomUUID(),
+      key: crypto.randomUUID(),
+    };
+    ledger.save(input);
+    ledger.save(other);
+    const edit = {
+      id: input.id,
+      key: crypto.randomUUID(),
+      expectedRevision: 1,
+      date: "2026-11-02",
+      portion: "g" as const,
+      quantity: 25,
+    };
+    ledger.edit(edit);
+    ledger.edit({
+      ...edit,
+      key: crypto.randomUUID(),
+      expectedRevision: 2,
+      date: input.date,
+    });
+    expect(ledger.day(input.date).entries.map((entry) => entry.id)).toEqual([
+      input.id,
+      other.id,
+    ]);
+    expect(ledger.day(edit.date)).toMatchObject({ entries: [], revision: 2 });
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      for (const sql of [dayQuery, dayChangesQuery]) {
+        const plan = db
+          .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .all({ day: input.date })
+          .map((row) => String(row.detail));
+        expect(plan.join(" ")).toContain("entries_by_day");
+        expect(plan.join(" ")).toContain("edits_by_day");
+        expect(
+          plan.filter((detail) => /^SCAN (?!CONSTANT)/u.test(detail)),
+        ).toEqual([]);
+      }
+    } finally {
+      db.close();
+    }
+  } finally {
+    ledger.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("keeps a day and its revision in one snapshot when another writer commits", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ledger-snapshot-"));
+  const path = join(dir, "ledger.db");
+  const setup = new DatabaseSync(path);
+  setup.exec("PRAGMA journal_mode=WAL");
+  setup.close();
+  const reader = openLedger(path);
+  const writer = openLedger(path);
+  const all = StatementSync.prototype.all;
+  const spy = vi
+    .spyOn(StatementSync.prototype, "all")
+    .mockImplementationOnce(function (
+      this: StatementSync,
+      ...args: Parameters<typeof all>
+    ) {
+      const result = all.apply(this, args);
+      writer.save(input);
+      return result;
+    });
+  try {
+    expect(reader.day(input.date)).toMatchObject({ entries: [], revision: 0 });
+    expect(reader.day(input.date)).toMatchObject({
+      entries: [createEntry(input)],
+      revision: 1,
+    });
+  } finally {
+    spy.mockRestore();
+    writer.close();
+    reader.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

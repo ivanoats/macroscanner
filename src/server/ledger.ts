@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   createEntry,
@@ -13,30 +13,41 @@ import {
   type Undo,
 } from "../domain/ledger.ts";
 
+// The caller holds the write lock. VACUUM needs a separate connection
+// because SQLite forbids running it inside the migration transaction.
+function backupLedger(path: string, version: number) {
+  const backup = `${path}.v${version}-${crypto.randomUUID()}.db`;
+  const reader = new DatabaseSync(path, { readOnly: true });
+  try {
+    closeSync(openSync(backup, "wx", 0o600));
+    try {
+      reader.prepare("VACUUM INTO ?").run(backup);
+    } catch (error) {
+      unlinkSync(backup);
+      throw error;
+    }
+  } finally {
+    reader.close();
+  }
+}
+
 function migrate(db: DatabaseSync, path: string) {
+  if (db.prepare("PRAGMA user_version").get()?.user_version === 3) return;
+  db.exec("BEGIN IMMEDIATE");
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
-  if (version === 3) return;
+  if (version === 3) {
+    db.exec("ROLLBACK");
+    return;
+  }
   if (version !== 0 && version !== 1 && version !== 2)
     throw new Error("Unsupported ledger version");
-  if (version > 0 && path !== ":memory:") {
-    const backup = `${path}.v${version}-${crypto.randomUUID()}.db`;
-    closeSync(openSync(backup, "wx", 0o600));
-    db.prepare("VACUUM INTO ?").run(backup);
-  }
-  db.exec("BEGIN IMMEDIATE");
-  const locked = db.prepare("PRAGMA user_version").get()?.user_version;
-  if (locked !== version) {
-    db.exec("ROLLBACK");
-    if (locked === 3) return;
-    throw new Error("Ledger changed during migration");
-  }
+  if (version > 0 && path !== ":memory:") backupLedger(path, version);
   if (version === 0)
     db.exec(`
     CREATE TABLE entries (
       id TEXT PRIMARY KEY, day TEXT NOT NULL, snapshot TEXT NOT NULL,
       mutation_key TEXT UNIQUE NOT NULL, request TEXT NOT NULL
-    ) STRICT;
-    CREATE INDEX entries_by_day ON entries(day);`);
+    ) STRICT;`);
   if (version < 2)
     db.exec(`CREATE TABLE deletions (
       entry_id TEXT PRIMARY KEY REFERENCES entries(id),
@@ -67,6 +78,29 @@ function migrate(db: DatabaseSync, path: string) {
     COMMIT;`);
 }
 
+// Start both branches with a date index. An edit on this day is current
+// only if no later revision exists, including moves to a different day.
+export const dayQuery = `
+  SELECT e.rowid AS sequence, e.snapshot,
+    EXISTS(SELECT 1 FROM deletions WHERE entry_id=e.id) AS deleted
+  FROM entries e WHERE e.day=:day
+    AND NOT EXISTS(SELECT 1 FROM edits WHERE entry_id=e.id)
+  UNION ALL
+  SELECT e.rowid AS sequence, x.snapshot,
+    EXISTS(SELECT 1 FROM deletions WHERE entry_id=x.entry_id) AS deleted
+  FROM edits x JOIN entries e ON e.id=x.entry_id
+  WHERE x.day=:day AND NOT EXISTS(
+    SELECT 1 FROM edits newer
+    WHERE newer.entry_id=x.entry_id AND newer.revision>x.revision
+  )
+  ORDER BY sequence`;
+
+export const dayChangesQuery = `SELECT
+    (SELECT count(*) FROM entries WHERE day=:day) +
+    (SELECT count(*) FROM edits WHERE previous_day=:day) +
+    (SELECT count(*) FROM edits WHERE day=:day AND previous_day<>:day)
+    AS changes`;
+
 export function openLedger(path: string) {
   if (path !== ":memory:")
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -74,6 +108,8 @@ export function openLedger(path: string) {
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     migrate(db, path);
+    // Earlier upgrades could reach v3 without the original date index.
+    db.exec("CREATE INDEX IF NOT EXISTS entries_by_day ON entries(day)");
   } catch (error) {
     db.close();
     throw error;
@@ -92,17 +128,10 @@ export function openLedger(path: string) {
   const remove = db.prepare(
     "INSERT INTO deletions SELECT id,?,? FROM active_entries WHERE id=?",
   );
-  const entries = db.prepare(
-    "SELECT snapshot FROM active_entries WHERE day=? ORDER BY sequence",
-  );
+  const entries = db.prepare(dayQuery);
   const source = db.prepare("SELECT snapshot FROM active_entries WHERE id=?");
   const recordEdit = db.prepare("INSERT INTO edits VALUES(?,?,?,?,?,?,?)");
-  // A move changes both days once. A portion change only touches its own day.
-  const revision = db.prepare(`SELECT
-    (SELECT count(*) FROM entries WHERE day=?) +
-    (SELECT count(*) FROM edits WHERE previous_day=? OR day=?) +
-    (SELECT count(*) FROM deletions d JOIN current_entries c ON d.entry_id=c.id WHERE c.day=?)
-    AS revision`);
+  const changes = db.prepare(dayChangesQuery);
   // Until products have IDs, group by barcode or by the full manual label.
   const recents = db.prepare(`
     WITH ranked AS (
@@ -114,8 +143,11 @@ export function openLedger(path: string) {
       ) AS position FROM active_entries
     )
     SELECT snapshot FROM ranked WHERE position=1 ORDER BY sequence DESC LIMIT 8`);
-  function transaction<T>(operation: () => T): T {
-    db.exec("BEGIN IMMEDIATE");
+  function transaction<T>(
+    operation: () => T,
+    mode: "read" | "write" = "write",
+  ): T {
+    db.exec(mode === "read" ? "BEGIN" : "BEGIN IMMEDIATE");
     try {
       const result = operation();
       db.exec("COMMIT");
@@ -156,12 +188,21 @@ export function openLedger(path: string) {
   return {
     close: () => db.close(),
     day(date: string): Day {
-      const items = entries.all(date).map(decode);
+      // Read the rows and revision from the same snapshot, even in WAL mode.
+      const { rows, count } = transaction(
+        () => ({
+          rows: entries.all({ day: date }),
+          count: Number(changes.get({ day: date })?.changes),
+        }),
+        "read",
+      );
+      const items = rows.filter((row) => !row.deleted).map(decode);
+      const deleted = rows.length - items.length;
       return {
         date,
         entries: items,
         totals: total(items),
-        revision: Number(revision.get(date, date, date, date)?.revision),
+        revision: count + deleted,
       };
     },
     recent: () => recents.all().map(decode),

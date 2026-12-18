@@ -32,8 +32,16 @@ const item = {
     values: { kcal: 500, protein: 6, carbs: 50, fat: 30 },
   },
 };
+const entries: Entry[] = [];
+const readDay = vi.fn();
 beforeEach(() => {
-  const entries: Entry[] = [];
+  entries.length = 0;
+  readDay.mockImplementation((date: string) => {
+    const selected = entries.filter((entry) => entry.date === date);
+    return Promise.resolve(
+      Response.json({ date, entries: selected, totals: total(selected) }),
+    );
+  });
   recent.mockImplementation(() => Promise.resolve(Response.json(entries)));
   Element.prototype.scrollIntoView = vi.fn();
   lookup.mockImplementation(() => Promise.resolve(Response.json(item)));
@@ -77,11 +85,7 @@ beforeEach(() => {
     if (url === "/api/recent") return recent();
     if (opts?.method === "DELETE") return remove(opts.body);
     if (opts?.method === "PUT") return save(opts.body);
-    const date = url.split("/").pop();
-    const selected = entries.filter((entry) => entry.date === date);
-    return Promise.resolve(
-      Response.json({ date, entries: selected, totals: total(selected) }),
-    );
+    return readDay(url.split("/").pop());
   });
   render(<App />);
 });
@@ -390,4 +394,89 @@ it("keeps rejected edits visible and refreshes after an entry disappears", async
   click("Discard draft and refresh");
   await screen.findByText("Daily totals");
   expect(screen.queryByText("Save changes")).toBeNull();
+});
+
+it("reports a later revision instead of announcing a replayed save as current", async () => {
+  await editSpread();
+  change("Quantity", "50");
+  save.mockRejectedValueOnce(new Error("lost response"));
+  click("Save changes");
+  await screen.findByText("Retry edit");
+  const receipt = { ...entries[0], revision: 2 };
+  entries[0] = { ...receipt, revision: 3 };
+  save.mockResolvedValueOnce(Response.json(receipt));
+  click("Retry edit");
+  await screen.findByText(/Showing the latest saved version/);
+  expect(screen.queryByText("Edit saved.")).toBeNull();
+  expect(screen.queryByText("Undo edit")).toBeNull();
+});
+
+it("warns when an acknowledged undo was followed by removal", async () => {
+  await editSpread();
+  change("Quantity", "50");
+  click("Save changes");
+  await screen.findByText("Edit saved.");
+  save.mockRejectedValueOnce(new Error("lost response"));
+  click("Undo edit");
+  await screen.findByText("Retry undo");
+  const receipt = { ...entries[0], revision: 3 };
+  entries.length = 0;
+  save.mockResolvedValueOnce(Response.json(receipt));
+  click("Retry undo");
+  await screen.findByText(/was moved or removed/);
+  expect(save.mock.calls[2]).toEqual(save.mock.calls[3]);
+  expect(screen.queryByText("Edit undone.")).toBeNull();
+});
+
+it("opens the current day after a conflicting undo and preserves the other device's edit", async () => {
+  await editSpread();
+  change("Quantity", "50");
+  click("Save changes");
+  await screen.findByText("Undo edit");
+  entries[0] = { ...entries[0], date: "2026-10-14", revision: 3 };
+  click("Undo edit");
+  await screen.findByText(/Undo skipped.*2026-10-14/);
+  expect(screen.getByLabelText("Ledger date")).toBe(document.activeElement);
+  expect(screen.queryByText("Undo edit")).toBeNull();
+  expect(entries[0].revision).toBe(3);
+});
+
+it("announces a deleted entry when undo conflicts", async () => {
+  await editSpread();
+  change("Quantity", "50");
+  click("Save changes");
+  await screen.findByText("Undo edit");
+  entries.length = 0;
+  click("Undo edit");
+  await screen.findByText("Undo skipped. This entry was removed.");
+  expect(screen.queryByText("Undo edit")).toBeNull();
+});
+
+it("unlocks after an edit refresh fails and checks the receipt on refresh without writing again", async () => {
+  await editSpread();
+  change("Quantity", "50");
+  readDay.mockRejectedValueOnce(new Error("timeout"));
+  click("Save changes");
+  await screen.findByText(/Change received/);
+  expect(document.activeElement).toBe(screen.getByLabelText("Ledger date"));
+  click("Refresh");
+  await screen.findByText("Edit saved.");
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("reports a second move between an undo conflict and the next day read", async () => {
+  await editSpread();
+  change("Quantity", "50");
+  click("Save changes");
+  await screen.findByText("Undo edit");
+  save.mockResolvedValueOnce(
+    Response.json(
+      { current: { ...entries[0], date: "2026-10-14", revision: 3 } },
+      { status: 409 },
+    ),
+  );
+  entries[0] = { ...entries[0], date: "2026-10-15", revision: 4 };
+  click("Undo edit");
+  await screen.findByText(/moved again or was removed/);
+  expect(screen.queryByText(/entry is now on/)).toBeNull();
 });
