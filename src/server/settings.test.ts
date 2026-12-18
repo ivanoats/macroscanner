@@ -8,7 +8,7 @@ import { openLedger } from "./ledger.ts";
 import { writeSchema } from "../domain/ledger.ts";
 
 const origin = "http://127.0.0.1:3001";
-const url = origin + "/api/settings";
+const url = `${origin}/api/settings`;
 const headers = {
   origin,
   host: new URL(origin).host,
