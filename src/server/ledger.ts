@@ -3,6 +3,9 @@ import { closeSync, mkdirSync, openSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   createEntry,
+  settingsSchema,
+  type Settings,
+  type SettingsWrite,
   reviseEntry,
   type Edit,
   total,
@@ -32,14 +35,14 @@ function backupLedger(path: string, version: number) {
 }
 
 function migrate(db: DatabaseSync, path: string) {
-  if (db.prepare("PRAGMA user_version").get()?.user_version === 3) return;
+  if (db.prepare("PRAGMA user_version").get()?.user_version === 4) return;
   db.exec("BEGIN IMMEDIATE");
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
-  if (version === 3) {
+  if (version === 4) {
     db.exec("ROLLBACK");
     return;
   }
-  if (version !== 0 && version !== 1 && version !== 2)
+  if (version !== 0 && version !== 1 && version !== 2 && version !== 3)
     throw new Error("Unsupported ledger version");
   if (version > 0 && path !== ":memory:") backupLedger(path, version);
   if (version === 0)
@@ -54,7 +57,8 @@ function migrate(db: DatabaseSync, path: string) {
       mutation_key TEXT UNIQUE NOT NULL, request TEXT NOT NULL
     ) STRICT;`);
   // Original rows remain immutable receipts. Edits preserve their logging order.
-  db.exec(`
+  if (version < 3)
+    db.exec(`
     CREATE TABLE edits (
       entry_id TEXT NOT NULL REFERENCES entries(id), revision INTEGER NOT NULL,
       previous_day TEXT NOT NULL, day TEXT NOT NULL, snapshot TEXT NOT NULL,
@@ -74,7 +78,15 @@ function migrate(db: DatabaseSync, path: string) {
       SELECT * FROM current_entries c WHERE NOT EXISTS (
         SELECT 1 FROM deletions WHERE entry_id=c.id
       );
-    PRAGMA user_version=3;
+    `);
+  // Each settings revision also serves as the immutable retry receipt.
+  db.exec(`
+    CREATE TABLE settings (
+      revision INTEGER PRIMARY KEY,
+      mutation_key TEXT UNIQUE NOT NULL,
+      targets TEXT NOT NULL
+    ) STRICT;
+    PRAGMA user_version=4;
     COMMIT;`);
 }
 
@@ -114,6 +126,28 @@ export function openLedger(path: string) {
     db.close();
     throw error;
   }
+  const latestSettings = db.prepare(
+    "SELECT revision, targets FROM settings ORDER BY revision DESC LIMIT 1",
+  );
+  const settingsReceipt = db.prepare(
+    "SELECT revision, targets FROM settings WHERE mutation_key=?",
+  );
+  const insertSettings = db.prepare(
+    "INSERT INTO settings (revision,mutation_key,targets) VALUES(?,?,?)",
+  );
+  function settings(): Settings {
+    const row = latestSettings.get();
+    if (!row)
+      return {
+        revision: 0,
+        targets: { kcal: null, protein: null, carbs: null, fat: null },
+      };
+    return settingsSchema.parse({
+      revision: row.revision,
+      targets: JSON.parse(String(row.targets)),
+    });
+  }
+
   const insert = db.prepare(
     "INSERT INTO entries VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
   );
@@ -165,7 +199,7 @@ export function openLedger(path: string) {
         return existing.request === request
           ? JSON.parse(String(existing.snapshot))
           : null;
-      if (removed.get(input.key)) return null;
+      if (removed.get(input.key) || settingsReceipt.get(input.key)) return null;
       const entry = make();
       if (!entry) return null;
       return insert.run(
@@ -187,6 +221,32 @@ export function openLedger(path: string) {
   }
   return {
     close: () => db.close(),
+    settings,
+    saveSettings(input: SettingsWrite) {
+      return transaction(() => {
+        const current = settings();
+        const conflict = { status: "conflict" as const, current };
+        const targets = JSON.stringify(input.targets);
+        const revision = input.expectedRevision + 1;
+        const old = settingsReceipt.get(input.key);
+        if (old) {
+          if (old.revision !== revision || old.targets !== targets)
+            return conflict;
+        } else {
+          if (
+            input.expectedRevision !== current.revision ||
+            receipt(input.key) ||
+            removed.get(input.key)
+          )
+            return conflict;
+          insertSettings.run(revision, input.key, targets);
+        }
+        return {
+          status: "saved" as const,
+          settings: { revision, targets: input.targets },
+        };
+      });
+    },
     day(date: string): Day {
       // Read the rows and revision from the same snapshot, even in WAL mode.
       const { rows, count } = transaction(
@@ -239,6 +299,7 @@ export function openLedger(path: string) {
             : conflict;
         if (
           removed.get(input.key) ||
+          settingsReceipt.get(input.key) ||
           !prior ||
           prior.revision !== input.expectedRevision
         )
@@ -265,6 +326,7 @@ export function openLedger(path: string) {
         const target = current(input.id);
         if (
           receipt(input.key) ||
+          settingsReceipt.get(input.key) ||
           !target?.repeatOf ||
           target.revision !== input.expectedRevision
         )

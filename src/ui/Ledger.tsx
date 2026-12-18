@@ -1,7 +1,6 @@
 import { button, card, fieldInput } from "../../styled-system/recipes";
 import { useState, useEffect, useRef } from "react";
 import {
-  macros,
   sourceName,
   labelSchema,
   resolveServing,
@@ -15,6 +14,7 @@ import {
 
 import { sendEntry, type EntryMutation } from "./entryRequest.ts";
 import { EntryEditor } from "./EntryEditor.tsx";
+import { DailyTotals } from "./DailyTotals.tsx";
 import { Recents } from "./Recents.tsx";
 import type { Product } from "../adapters/off.ts";
 function today() {
@@ -67,7 +67,6 @@ function fromProduct(product: Product) {
     portion: measured || "serving",
   };
 }
-const macroNames = ["Energy", "Protein", "Carbs", "Fat"];
 function ReplaceLabel({
   product,
   replace,
@@ -150,7 +149,9 @@ export function Ledger({ product }: { product?: Product }) {
   const restoreFocus = useRef(false);
   const completion = useRef<{ date: string; result: EditResult } | null>(null);
   const [finishing, setFinishing] = useState(false);
-  const locked = busy || Boolean(pending) || Boolean(editId) || finishing;
+  const [editingTargets, setEditingTargets] = useState(false);
+  const locked =
+    editingTargets || busy || Boolean(pending) || Boolean(editId) || finishing;
 
   useEffect(() => {
     if (restoreFocus.current && !locked && (day?.date === date || error)) {
@@ -554,16 +555,12 @@ export function Ledger({ product }: { product?: Product }) {
             Copy day
           </button>
         </div>
-        <dl>
-          {macros(day.totals).map((value, i) => (
-            <div key={macroNames[i]}>
-              <dt>{macroNames[i]}</dt>
-              <dd>
-                {value} <small>{i === 0 ? "kcal" : "g"}</small>
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <DailyTotals
+          totals={day.totals}
+          editing={editingTargets}
+          onEditing={setEditingTargets}
+          disabled={locked || editing}
+        />
         {copy && <small>{copy}</small>}
         {fallback && (
           <label>

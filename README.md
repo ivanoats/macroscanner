@@ -67,8 +67,22 @@ If another device changed the item, compare your draft with the current
 entry, then refresh before editing again. If a response is lost, use
 **Retry edit** in the same tab. It reuses the original request.
 
-Replacing a food, targets, incremental export and full backup recovery are
-still planned. Logging and editing require a connection to the server.
+## Set daily targets
+
+Under **Daily totals**, tap **Set targets**. Enter calories in kcal and
+protein, carbs and fat in grams. Set any combination and tap **Save targets**.
+Use **Edit targets** to change them. A blank field removes its target.
+Zero stays visible as an explicit target. The bars fill up to each positive
+target and the numbers always show the full amount logged.
+
+One set of targets applies to every date and device using this ledger.
+Changing it leaves food history and **Copy day** exports unchanged. Tap
+**Refresh** to see changes from another device. If a save conflicts, review
+the saved values beside your draft. **Cancel** keeps the saved values.
+**Replace targets** saves your entire draft, including any blank fields.
+
+Logging, editing and saving targets require a connection to the server.
+Replacing a food, incremental export and full backup recovery are still planned.
 
 ## Run locally
 
@@ -87,11 +101,12 @@ served `dist/` directory and out of Git. Set `LEDGER_PATH` to change the
 database location. Anyone who can reach this service can read and change
 entries, so restrict access before sharing the URL.
 
-On first opening a version 1 or 2 database, the server creates a private
-`.v1-<uuid>.db` or `.v2-<uuid>.db` backup alongside it before migrating to
-version 3. SQLite stores edits as separate revisions and retains original
-entries and deletion receipts. Older builds cannot open version 3.
-Rolling back to the backup would omit all subsequent writes.
+When opening an older ledger, the server creates a private backup alongside
+it before migrating to version 4. A version 3 ledger gets a `.v3-<uuid>.db`
+backup. The same naming convention applies to versions 1 and 2. SQLite
+retains entries, edits and deletion receipts and records each change to
+daily targets separately. Older builds cannot open version 4. Rolling back
+to the backup would omit all subsequent writes.
 
 Open [the local preview](http://127.0.0.1:3001). Use this exact origin. Try
 typing `3017620422003` or allow the camera and scan a package. Rebuild after

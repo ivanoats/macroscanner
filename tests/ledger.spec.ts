@@ -236,3 +236,63 @@ test("an edit moves one entry, survives a lost response, and protects another de
     await other.close();
   }
 });
+
+test("daily targets follow dates and devices without overwriting a newer revision", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.goto("/");
+  const other = await browser.newPage({ baseURL });
+  try {
+    await other.goto("/");
+    await other.getByText("Set targets").click();
+    await other.getByLabel("Calories (kcal)").fill("1800");
+    await page.getByText("Set targets").click();
+    await page.getByLabel("Calories (kcal)").fill("2100");
+    await page.getByLabel("Protein (g)").fill("125.5");
+    await expect(page.getByLabel("Ledger date")).toBeDisabled();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.route(
+      "**/api/settings",
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await page.getByText("Save targets").click();
+    await page.getByText("Retry save").click();
+    await expect(page.getByText("Daily targets saved.")).toBeVisible();
+    await expect(page.getByText("Edit targets")).toBeFocused();
+    await other.getByText("Save targets").click();
+    await expect(other.getByRole("alert")).toContainText("Targets changed");
+    await expect(other.getByText("Saved 2100")).toBeVisible();
+    await expect(other.getByLabel("Calories (kcal)")).toHaveValue("1800");
+    await other.getByText("Cancel").click();
+    await expect(other.getByText("of 2100 kcal")).toBeVisible();
+    await page.reload();
+    await page.getByLabel("Ledger date").fill("2026-12-01");
+    await expect(page.getByText("of 125.5 g")).toBeVisible();
+    await page.getByLabel("Barcode number").fill("5449000000996");
+    await page.getByText("Look up").click();
+    await page.getByText("Log item").click();
+    await expect(
+      page.getByRole("progressbar", { name: "Calories target" }),
+    ).toHaveAttribute("value", "145.2");
+    await page.getByText("Edit targets").click();
+    await page.getByLabel("Calories (kcal)").clear();
+    await page.getByLabel("Protein (g)").clear();
+    await page.getByText("Save targets").click();
+    await expect(page.getByText("Set targets")).toBeVisible();
+    await expect(page.locator(".entry")).toContainText("145 kcal");
+    await other.getByText("Refresh").click();
+    await expect(other.getByText("Set targets")).toBeVisible();
+  } finally {
+    await other.close();
+  }
+});

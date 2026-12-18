@@ -6,6 +6,7 @@ import { lookup, type Product } from "../adapters/off.ts";
 
 import {
   daySchema,
+  settingsWriteSchema,
   writeSchema,
   repeatSchema,
   undoSchema,
@@ -59,6 +60,17 @@ export function createApp(
     )
       return Promise.resolve(c.text("Unexpected request", 403));
     return next();
+  });
+  app.get("/api/settings", (c) => c.json(ledger.settings()));
+  app.put("/api/settings", bodyLimit({ maxSize: 1024 }), async (c) => {
+    const input = settingsWriteSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!input.success) return c.json({ status: "invalid" }, 400);
+    const result = ledger.saveSettings(input.data);
+    return result.status === "conflict"
+      ? c.json(result, 409)
+      : c.json(result.settings);
   });
   app.get("/api/days/:date", (c) => {
     const date = daySchema.safeParse(c.req.param("date"));

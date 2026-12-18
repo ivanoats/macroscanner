@@ -6,6 +6,25 @@ if (typeof window !== "undefined") z.config({ jitless: true });
 const MAX_NUTRIENT = 1e9;
 const nutrient = z.number().nonnegative().max(MAX_NUTRIENT);
 const amount = z.number().positive().min(0.000001).max(1e9);
+// Null means no target. A zero target remains distinct from a blank field.
+export const targetsSchema = z.strictObject({
+  kcal: nutrient.nullable(),
+  protein: nutrient.nullable(),
+  carbs: nutrient.nullable(),
+  fat: nutrient.nullable(),
+});
+export const settingsSchema = z.strictObject({
+  revision: z.int().nonnegative(),
+  targets: targetsSchema,
+});
+export const settingsWriteSchema = z.strictObject({
+  key: z.uuid(),
+  expectedRevision: z.int().nonnegative(),
+  targets: targetsSchema,
+});
+export type Settings = z.infer<typeof settingsSchema>;
+export type SettingsWrite = z.infer<typeof settingsWriteSchema>;
+
 export const daySchema = z.iso.date();
 export const labelSchema = z
   .strictObject({
