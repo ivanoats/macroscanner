@@ -34,6 +34,8 @@ const item = {
 };
 const entries: Entry[] = [];
 const readDay = vi.fn();
+const settingsRequest = vi.fn();
+const noTargets = { kcal: null, protein: null, carbs: null, fat: null };
 beforeEach(() => {
   entries.length = 0;
   readDay.mockImplementation((date: string) => {
@@ -80,7 +82,11 @@ beforeEach(() => {
     entries.push(entry);
     return Promise.resolve(Response.json(entry));
   });
+  settingsRequest.mockImplementation(() =>
+    Promise.resolve(Response.json({ revision: 0, targets: noTargets })),
+  );
   vi.stubGlobal("fetch", (url: string, opts?: RequestInit) => {
+    if (url === "/api/settings") return settingsRequest(opts);
     if (url === "/api/lookup") return lookup();
     if (url === "/api/recent") return recent();
     if (opts?.method === "DELETE") return remove(opts.body);
@@ -479,4 +485,133 @@ it("reports a second move between an undo conflict and the next day read", async
   click("Undo edit");
   await screen.findByText(/moved again or was removed/);
   expect(screen.queryByText(/entry is now on/)).toBeNull();
+});
+
+it("validates individual targets and preserves a draft across a rejected save", async () => {
+  await screen.findByText("Set targets");
+  click("Set targets");
+  change("Protein (g)", "-5");
+  screen.getByText(/nonnegative number/);
+  expect(screen.getByText("Save targets").hasAttribute("disabled")).toBe(true);
+  change("Protein (g)", "112.5");
+  change("Fat (g)", "0");
+  settingsRequest.mockResolvedValueOnce(new Response(null, { status: 400 }));
+  click("Save targets");
+  await screen.findByText(/Could not save targets/);
+  const targets = { ...noTargets, protein: 112.5, fat: 0 };
+  settingsRequest.mockResolvedValueOnce(
+    Response.json({ revision: 1, targets }),
+  );
+  click("Save targets");
+  await screen.findByText("Daily targets saved.");
+  expect(JSON.parse(settingsRequest.mock.calls[2][0].body)).toEqual({
+    targets,
+    key: expect.any(String),
+    expectedRevision: 0,
+  });
+  expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+  screen.getByText("of 0 g");
+  click("Edit targets");
+  change("Protein (g)", "");
+  click("Cancel");
+  screen.getByText("of 112.5 g");
+  expect(document.activeElement).toBe(screen.getByText("Edit targets"));
+});
+
+it("compares both sets of targets before an explicit replacement", async () => {
+  await screen.findByText("Set targets");
+  click("Set targets");
+  change("Carbs (g)", "220");
+  const current = { revision: 3, targets: { ...noTargets, carbs: 200 } };
+  settingsRequest.mockResolvedValueOnce(
+    Response.json({ current }, { status: 409 }),
+  );
+  click("Save targets");
+  await screen.findByText("Saved 200");
+  screen.getByDisplayValue("220");
+  settingsRequest.mockResolvedValueOnce(
+    Response.json({ revision: 4, targets: { ...noTargets, carbs: 220 } }),
+  );
+  click("Replace targets");
+  await screen.findByText("of 220 g");
+  const writes = settingsRequest.mock.calls
+    .slice(1)
+    .map(([options]) => JSON.parse(options.body));
+  expect(writes[1].expectedRevision).toBe(3);
+  expect(writes[0].key).not.toBe(writes[1].key);
+});
+
+it("retries a target write with its original key and shows any newer targets", async () => {
+  await screen.findByText("Set targets");
+  click("Set targets");
+  change("Calories (kcal)", "2050");
+  settingsRequest.mockRejectedValueOnce(new Error("lost response"));
+  click("Save targets");
+  await screen.findByText("Retry save");
+  settingsRequest
+    .mockResolvedValueOnce(
+      Response.json({ revision: 1, targets: { ...noTargets, kcal: 2050 } }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ revision: 2, targets: { ...noTargets, kcal: 2150 } }),
+    );
+  click("Retry save");
+  await screen.findByText(/Targets changed again/);
+  screen.getByText("of 2150 kcal");
+  expect(settingsRequest.mock.calls[1][0].body).toBe(
+    settingsRequest.mock.calls[2][0].body,
+  );
+});
+
+it("keeps the original key through a rejected retry and honors a confirmed write when the read fails", async () => {
+  await screen.findByText("Set targets");
+  click("Set targets");
+  change("Calories (kcal)", "2050");
+  settingsRequest
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(
+      Response.json({ revision: 1, targets: { ...noTargets, kcal: 2050 } }),
+    )
+    .mockRejectedValueOnce(new Error("offline"));
+  click("Save targets");
+  await screen.findByText("Retry save");
+  click("Retry save");
+  await screen.findByText(/Save not confirmed/);
+  click("Retry save");
+  await screen.findByText(/Daily targets saved. Refresh/);
+  screen.getByText("of 2050 kcal");
+  const writes = settingsRequest.mock.calls
+    .slice(1, 4)
+    .map(([req]) => req.body);
+  expect(new Set(writes).size).toBe(1);
+});
+
+it("hides stale targets after closing an unconfirmed save until refresh", async () => {
+  await screen.findByText("Set targets");
+  click("Set targets");
+  change("Calories (kcal)", "2050");
+  settingsRequest.mockRejectedValueOnce(new Error("lost response"));
+  click("Save targets");
+  await screen.findByText("Retry save");
+  click("Close");
+  screen.getByText(/Save unconfirmed/);
+  expect(screen.queryByText("Set targets")).toBeNull();
+  settingsRequest.mockResolvedValueOnce(
+    Response.json({ revision: 1, targets: { ...noTargets, kcal: 2050 } }),
+  );
+  click("Refresh");
+  await screen.findByText("of 2050 kcal");
+  screen.getByText("Edit targets");
+});
+
+it("keeps the ledger usable when settings cannot be read", async () => {
+  await screen.findByText("Set targets");
+  settingsRequest.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  click("Refresh");
+  await screen.findByText(/Targets unavailable/);
+  expect(screen.queryByText("Set targets")).toBeNull();
+  click("Refresh");
+  await screen.findByText("Set targets");
+  expect(screen.getByText("Manual food").hasAttribute("disabled")).toBe(false);
 });

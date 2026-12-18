@@ -31,6 +31,19 @@ A manual food can have no barcode. A failed lookup pre-fills any valid scanned i
 
 **Confirm against label** records an explicit comparison with the package. A correction creates a new manual revision linked to the prior source. Editing nutrition or serving data clears confirmation until the user confirms again. Provider refreshes may propose changes but cannot overwrite manual or confirmed data. Show the differences and let the user choose.
 
+### Daily targets
+
+One set of daily targets applies to every date in the ledger. Each target
+starts unset. Store `kcal` in kilocalories and `protein`, `carbs` and `fat`
+in grams. Accept finite nonnegative values. A blank field maps to `null`.
+Show actual consumption even above a target. Target changes never alter
+food entries, day revisions or Markdown totals.
+
+`GET /api/settings` returns `{ revision, targets }` starting at revision zero.
+`PUT /api/settings` takes `{ key, expectedRevision, targets }` with all four
+fields, including nulls. Retain the draft on conflict and require an explicit
+choice before replacing newer settings.
+
 ### Review a day
 
 List entries with time, portion, nutrients and provenance. Allow portion edits, date changes, deletion and undo. Recalculate a portion edit from the saved facts. Replacing a food requires a deliberate selection and a new snapshot. Preserve previous revisions. Undo reverses only the chosen operation.
