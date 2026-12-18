@@ -678,6 +678,71 @@ export function Ledger({ product }: { product?: Product }) {
       </label>
     );
   }
+  function renderStatus() {
+    return (
+      <>
+        {" "}
+        {error && (
+          <p role="alert">
+            {error}{" "}
+            {!pending && (editing || editId) && (
+              <button className={button()} onClick={() => refresh(date)}>
+                Refresh
+              </button>
+            )}
+          </p>
+        )}
+        {pending && !editing && !busy && (
+          <button
+            type="button"
+            className={button()}
+            onClick={() => submit(pending)}
+          >
+            {pending.expectedRevision > 0 ? "Retry undo" : "Retry save"}
+          </button>
+        )}
+        <span aria-live="polite" aria-atomic="true">
+          {notice}
+        </span>
+      </>
+    );
+  }
+  function renderLogForm() {
+    return (
+      <form
+        ref={panel}
+        className={card()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          return save();
+        }}
+      >
+        {renderLabel()}
+        <p aria-live="polite">
+          {preview
+            ? portionText(preview) + " · " + summary(preview.nutrients)
+            : "Enter all values and a positive serving size and quantity."}
+        </p>
+        <div className="row">
+          <button className={button()} disabled={!preview || busy}>
+            {pending ? "Retry save" : "Log item"}
+          </button>
+          <button
+            className={button({ variant: "secondary" })}
+            type="button"
+            disabled={locked}
+            onClick={() => {
+              setEditing(false);
+              setForm(blank);
+              clearImport();
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    );
+  }
   return (
     <>
       <div className="row date">
@@ -702,28 +767,7 @@ export function Ledger({ product }: { product?: Product }) {
           Today
         </button>
       </div>
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          {!pending && (editing || editId) && (
-            <button className={button()} onClick={() => refresh(date)}>
-              Refresh
-            </button>
-          )}
-        </p>
-      )}
-      {pending && !editing && !busy && (
-        <button
-          type="button"
-          className={button()}
-          onClick={() => submit(pending)}
-        >
-          {pending.expectedRevision > 0 ? "Retry undo" : "Retry save"}
-        </button>
-      )}
-      <span aria-live="polite" aria-atomic="true">
-        {notice}
-      </span>
+      {renderStatus()}
       {day?.date === date && renderDay(day)}
       {!editId && !editing && (
         <>
@@ -748,40 +792,7 @@ export function Ledger({ product }: { product?: Product }) {
           )}
         </>
       )}
-      {editing && (
-        <form
-          ref={panel}
-          className={card()}
-          onSubmit={(e) => {
-            e.preventDefault();
-            return save();
-          }}
-        >
-          {renderLabel()}
-          <p aria-live="polite">
-            {preview
-              ? portionText(preview) + " · " + summary(preview.nutrients)
-              : "Enter all values and a positive serving size and quantity."}
-          </p>
-          <div className="row">
-            <button className={button()} disabled={!preview || busy}>
-              {pending ? "Retry save" : "Log item"}
-            </button>
-            <button
-              className={button({ variant: "secondary" })}
-              type="button"
-              disabled={locked}
-              onClick={() => {
-                setEditing(false);
-                setForm(blank);
-                clearImport();
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
+      {editing && renderLogForm()}
     </>
   );
 }
