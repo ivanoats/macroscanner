@@ -6,7 +6,7 @@ import {
   resolveServing,
   summary,
   portionText,
-  markdown,
+  type ExportKind,
   type Day,
   type Edit,
   type Entry,
@@ -14,6 +14,7 @@ import {
 
 import { sendEntry, type EntryMutation } from "./entryRequest.ts";
 import { EntryEditor } from "./EntryEditor.tsx";
+import { prepare, copyText, confirmCopy, type CopyText } from "./exportDay.ts";
 import { DailyTotals } from "./DailyTotals.tsx";
 import { Recents } from "./Recents.tsx";
 import type { Product } from "../adapters/off.ts";
@@ -139,7 +140,8 @@ export function Ledger({ product }: { product?: Product }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [copy, setCopy] = useState("");
-  const [fallback, setFallback] = useState("");
+  const [fallback, setFallback] = useState<CopyText>();
+  const [offlineCopy, setOfflineCopy] = useState(false);
   const sequence = useRef(0);
   const saving = useRef(false);
   const [imported, setImported] = useState<Product | null>(null);
@@ -247,7 +249,8 @@ export function Ledger({ product }: { product?: Product }) {
     setDay(undefined);
     setError("");
     setCopy("");
-    setFallback("");
+    setFallback(undefined);
+    setOfflineCopy(false);
     try {
       const fresh = await getDay(date);
       if (n === sequence.current) {
@@ -327,7 +330,8 @@ export function Ledger({ product }: { product?: Product }) {
     setBusy(true);
     setNotice("");
     setCopy("");
-    setFallback("");
+    setFallback(undefined);
+    setOfflineCopy(false);
     setPending(write);
     setError("");
     try {
@@ -365,33 +369,103 @@ export function Ledger({ product }: { product?: Product }) {
       setBusy(false);
     }
   }
-  async function copyDay() {
+  async function exportLog(day: Day, kind: ExportKind, entry?: Entry) {
     setBusy(true);
-    setFallback("");
+    setFallback(undefined);
     setCopy("");
     try {
-      const fresh = getDay(date).then((data) => {
-        setDay(data);
-        return markdown(data);
-      });
-      // Safari needs clipboard.write during the tap, before the fresh read finishes.
-      try {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            "text/plain": fresh
-              .then((text) => new Blob([text], { type: "text/plain" }))
-              .catch(() => Promise.reject(new Error("Day unavailable"))),
-          }),
-        ]);
-        setCopy("Day copied");
-      } catch {
-        setFallback(await fresh);
-      }
-    } catch {
-      setCopy("Could not refresh this day. Try again.");
+      const result = await copyText(prepareCopy(day, kind, entry));
+      if (typeof result === "string") setCopy(result);
+      else setFallback(result);
     } finally {
       setBusy(false);
     }
+  }
+  async function prepareCopy(day: Day, kind: ExportKind, entry?: Entry) {
+    if (entry)
+      return prepare(
+        { ...day, entries: [entry], totals: entry.nutrients },
+        "item",
+      );
+    if (kind === "partial") return prepare(day, kind);
+    try {
+      const fresh = await getDay(day.date);
+      setDay(fresh);
+      setOfflineCopy(false);
+      return prepare(fresh, kind);
+    } catch {
+      setOfflineCopy(true);
+      return "Could not refresh this day. A partial copy includes only the entries shown.";
+    }
+  }
+  function renderExport(day: Day) {
+    return (
+      <>
+        <div className="entry-actions">
+          <button
+            type="button"
+            className={button({ variant: "secondary" })}
+            disabled={locked}
+            onClick={() => exportLog(day, "day")}
+          >
+            Copy day
+          </button>
+          <button
+            type="button"
+            className={button({ variant: "secondary" })}
+            disabled={locked}
+            onClick={() => exportLog(day, "additions")}
+          >
+            Copy new entries
+          </button>
+          {(offlineCopy || pending) && (
+            <button
+              type="button"
+              className={button({ variant: "secondary" })}
+              disabled={busy || Boolean(editId) || editingTargets}
+              onClick={() => exportLog(day, "partial")}
+            >
+              Copy partial day
+            </button>
+          )}
+        </div>
+        {copy && (
+          <p>
+            <output>{copy}</output>
+          </p>
+        )}
+        {(copy || fallback) && (
+          <small>
+            Copy history stays in this browser. MacroScan can’t tell whether you
+            pasted the text.
+          </small>
+        )}
+        {fallback && (
+          <>
+            <label>
+              Copy this text
+              <textarea
+                className={fieldInput()}
+                readOnly
+                onFocus={(e) => e.target.select()}
+                value={fallback.text}
+              />
+            </label>
+            <button
+              type="button"
+              className={button()}
+              disabled={busy}
+              onClick={() => {
+                setCopy(confirmCopy(fallback));
+                setFallback(undefined);
+              }}
+            >
+              I copied it
+            </button>
+          </>
+        )}
+      </>
+    );
   }
   function renderServingUnit() {
     return (
@@ -545,34 +619,14 @@ export function Ledger({ product }: { product?: Product }) {
   function renderDay(day: Day) {
     return (
       <section className={card()}>
-        <div className="row">
-          <strong>Daily totals</strong>
-          <button
-            className={button({ variant: "secondary" })}
-            disabled={locked}
-            onClick={copyDay}
-          >
-            Copy day
-          </button>
-        </div>
+        <strong>Daily totals</strong>
         <DailyTotals
           totals={day.totals}
           editing={editingTargets}
           onEditing={setEditingTargets}
           disabled={locked || editing}
         />
-        {copy && <small>{copy}</small>}
-        {fallback && (
-          <label>
-            Copy this text
-            <textarea
-              className={fieldInput()}
-              readOnly
-              onFocus={(e) => e.target.select()}
-              value={fallback}
-            />
-          </label>
-        )}
+        {renderExport(day)}
         {day.entries.map((entry) => (
           <div className="entry" key={entry.id}>
             <b>{entry.snapshot.name}</b> · {portionText(entry)}
@@ -616,12 +670,22 @@ export function Ledger({ product }: { product?: Product }) {
                     onClick={() => {
                       setError("");
                       setCopy("");
-                      setFallback("");
+                      setFallback(undefined);
+                      setOfflineCopy(false);
                       setNotice("");
                       setEditId(entry.id);
                     }}
                   >
                     Edit
+                  </button>
+                  <button
+                    type="button"
+                    className={button({ variant: "secondary" })}
+                    disabled={locked}
+                    aria-label={`Copy item ${entry.snapshot.name}, ${portionText(entry)}`}
+                    onClick={() => exportLog(day, "item", entry)}
+                  >
+                    Copy item
                   </button>
                   {undoEdit?.id === entry.id &&
                     undoEdit.expectedRevision === entry.revision && (

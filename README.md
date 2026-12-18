@@ -82,7 +82,23 @@ the saved values beside your draft. **Cancel** keeps the saved values.
 **Replace targets** saves your entire draft, including any blank fields.
 
 Logging, editing and saving targets require a connection to the server.
-Replacing a food, incremental export and full backup recovery are still planned.
+Replacing a food, deleting arbitrary entries and full backup recovery are still planned.
+
+## Copy food logs into chat
+
+Start with **Copy day** and paste the Markdown table into your chat.
+Later, **Copy new entries** fetches the day again and includes only additions
+with their subtotal. If a previously copied entry changed, moved or disappeared,
+use **Copy day** again to replace the previous snapshot for that date.
+
+MacroScan remembers copied entry IDs and revisions per date in this browser.
+It cannot tell whether you pasted the text. Start with **Copy day** when
+switching browsers, clearing site data or starting a new chat. If automatic
+copying fails, select and copy the displayed text before tapping **I copied it**.
+
+Use **Copy item** on a logged row for a single portion. If a refresh fails
+or a save is unconfirmed, **Copy partial day** includes only the visible
+entries. Both options leave the day's copy history unchanged.
 
 ## Run locally
 

@@ -37,6 +37,7 @@ const readDay = vi.fn();
 const settingsRequest = vi.fn();
 const noTargets = { kcal: null, protein: null, carbs: null, fat: null };
 beforeEach(() => {
+  localStorage.clear();
   entries.length = 0;
   readDay.mockImplementation((date: string) => {
     const selected = entries.filter((entry) => entry.date === date);
@@ -123,6 +124,14 @@ it("retries an ambiguous save with the same receipt and exports the confirmed da
   save.mockRejectedValueOnce(new Error("connection lost"));
   click("Log item");
   await screen.findByText(/Save not confirmed/);
+  expect(screen.getByText("Copy day").hasAttribute("disabled")).toBe(true);
+  click("Copy partial day");
+  const partial =
+    await screen.findByLabelText<HTMLTextAreaElement>("Copy this text");
+  expect(partial.value).toContain("Partial day");
+  expect(partial.value).not.toContain("Replace");
+  click("I copied it");
+  expect(localStorage.length).toBe(0);
   click("Retry save");
   await screen.findByText(/Label confirmed/);
   expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
@@ -614,4 +623,31 @@ it("keeps the ledger usable when settings cannot be read", async () => {
   click("Refresh");
   await screen.findByText("Set targets");
   expect(screen.getByText("Manual food").hasAttribute("disabled")).toBe(false);
+});
+
+it("advances copy history only after confirmation and never for a partial day", async () => {
+  await screen.findByText("No food logged yet.");
+  click("Copy day");
+  const field =
+    await screen.findByLabelText<HTMLTextAreaElement>("Copy this text");
+  expect(field.value).toContain("| Total | | 0 | 0.0 | 0.0 | 0.0 | |");
+  click("Copy new entries");
+  await screen.findByText(/Use Copy day first/);
+  readDay.mockRejectedValueOnce(new Error("offline"));
+  click("Copy day");
+  await screen.findByText(/Could not refresh this day/);
+  click("Copy partial day");
+  await screen.findByText("I copied it");
+  click("I copied it");
+  click("Copy new entries");
+  await screen.findByText(/Use Copy day first/);
+  click("Copy day");
+  await screen.findByText("I copied it");
+  click("I copied it");
+  click("Copy new entries");
+  await screen.findByText("No new entries to copy.");
+  change("Ledger date", "2000-01-01");
+  await screen.findByText("No food logged yet.");
+  click("Copy new entries");
+  await screen.findByText(/Use Copy day first/);
 });

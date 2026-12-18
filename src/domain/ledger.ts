@@ -258,7 +258,18 @@ export function sourceName(entry: Entry) {
       ? "Manual (edited from OFF)"
       : "Manual";
 }
-export function markdown(day: Day) {
+const instructions = {
+  day: "Replace the previous MacroScan snapshot for this date. Keep meals recorded separately in chat.",
+  additions:
+    "Append only these new entries to the MacroScan log for this date.",
+  partial:
+    "Partial day. Only the entries shown on this device are included. Check for missing or unconfirmed changes.",
+  item: "Individual item. Check for duplicates before adding it to this date.",
+};
+
+export type ExportKind = keyof typeof instructions;
+
+export function markdown(day: Day, kind: ExportKind = "day") {
   const rows = day.entries.map((e) => {
     const name = e.snapshot.name
       .replace(/\\/g, "\\\\")
@@ -282,11 +293,11 @@ export function markdown(day: Day) {
   return [
     "## MacroScan food log for " + day.date,
     "",
-    "Replace the previous MacroScan snapshot for this date. Keep meals recorded separately in chat. Macros are in grams.",
+    `${instructions[kind]} Macros are in grams.`,
     "",
     "| Food | Amount | kcal | Protein | Carbs | Fat | Source and verification |",
     "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
     ...rows,
-    "| Total | | " + macros(day.totals).join(" | ") + " | |",
+    `| ${kind === "day" ? "Total" : "Subtotal"} | | ${macros(day.totals).join(" | ")} | |`,
   ].join("\n");
 }
