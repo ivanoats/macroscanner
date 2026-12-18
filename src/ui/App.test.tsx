@@ -463,3 +463,20 @@ it("unlocks after an edit refresh fails and checks the receipt on refresh withou
   await screen.findByText("Edit saved.");
   expect(save).toHaveBeenCalledTimes(2);
 });
+
+it("reports a second move between an undo conflict and the next day read", async () => {
+  await editSpread();
+  change("Quantity", "50");
+  click("Save changes");
+  await screen.findByText("Undo edit");
+  save.mockResolvedValueOnce(
+    Response.json(
+      { current: { ...entries[0], date: "2026-10-14", revision: 3 } },
+      { status: 409 },
+    ),
+  );
+  entries[0] = { ...entries[0], date: "2026-10-15", revision: 4 };
+  click("Undo edit");
+  await screen.findByText(/moved again or was removed/);
+  expect(screen.queryByText(/entry is now on/)).toBeNull();
+});

@@ -116,8 +116,12 @@ function conflictNotice(current: Entry | null, date: string) {
     : "Undo skipped. This entry was removed.";
 }
 function editNotice(result: EditResult, day: Day) {
-  if (result.kind === "conflict")
-    return conflictNotice(result.current, day.date);
+  if (result.kind === "conflict") {
+    const reported = result.current;
+    if (reported && !day.entries.some((item) => item.id === reported.id))
+      return "Undo skipped. The entry moved again or was removed before this day loaded.";
+    return conflictNotice(reported, day.date);
+  }
   const current = day.entries.find((item) => item.id === result.receipt.id);
   if (!current)
     return "This entry was moved or removed after the change. Check Recents for its latest portion.";
@@ -225,7 +229,11 @@ export function Ledger({ product }: { product?: Product }) {
     const result = completion.current?.result;
     setFinishing(false);
     if (result?.kind === "conflict") {
-      setNotice(conflictNotice(result.current, date));
+      setNotice(
+        result.current
+          ? `Undo skipped. The last reported date was ${date}. Refresh to check the entry.`
+          : "Undo skipped. This entry was removed.",
+      );
     } else if (result) {
       setNotice("Change received. Refresh to check the latest version.");
     }

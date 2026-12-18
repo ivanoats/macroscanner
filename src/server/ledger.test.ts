@@ -1,6 +1,6 @@
 import { it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync, readdirSync, statSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "./app.ts";
@@ -618,6 +618,10 @@ it("holds a write lock before copying a legacy database", () => {
 it("uses date indexes for day rows and revision counts while keeping logging order", () => {
   const dir = mkdtempSync(join(tmpdir(), "ledger-index-"));
   const path = join(dir, "ledger.db");
+  openLedger(path).close();
+  const legacy = new DatabaseSync(path);
+  legacy.exec("DROP INDEX entries_by_day");
+  legacy.close();
   const ledger = openLedger(path);
   try {
     const other = {
@@ -665,6 +669,39 @@ it("uses date indexes for day rows and revision counts while keeping logging ord
     }
   } finally {
     ledger.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("keeps a day and its revision in one snapshot when another writer commits", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ledger-snapshot-"));
+  const path = join(dir, "ledger.db");
+  const setup = new DatabaseSync(path);
+  setup.exec("PRAGMA journal_mode=WAL");
+  setup.close();
+  const reader = openLedger(path);
+  const writer = openLedger(path);
+  const all = StatementSync.prototype.all;
+  const spy = vi
+    .spyOn(StatementSync.prototype, "all")
+    .mockImplementationOnce(function (
+      this: StatementSync,
+      ...args: Parameters<typeof all>
+    ) {
+      const result = all.apply(this, args);
+      writer.save(input);
+      return result;
+    });
+  try {
+    expect(reader.day(input.date)).toMatchObject({ entries: [], revision: 0 });
+    expect(reader.day(input.date)).toMatchObject({
+      entries: [createEntry(input)],
+      revision: 1,
+    });
+  } finally {
+    spy.mockRestore();
+    writer.close();
+    reader.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

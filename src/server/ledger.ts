@@ -55,7 +55,6 @@ function migrate(db: DatabaseSync, path: string) {
     ) STRICT;`);
   // Original rows remain immutable receipts. Edits preserve their logging order.
   db.exec(`
-    CREATE INDEX IF NOT EXISTS entries_by_day ON entries(day);
     CREATE TABLE edits (
       entry_id TEXT NOT NULL REFERENCES entries(id), revision INTEGER NOT NULL,
       previous_day TEXT NOT NULL, day TEXT NOT NULL, snapshot TEXT NOT NULL,
@@ -109,6 +108,8 @@ export function openLedger(path: string) {
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     migrate(db, path);
+    // Earlier upgrades could reach v3 without the original date index.
+    db.exec("CREATE INDEX IF NOT EXISTS entries_by_day ON entries(day)");
   } catch (error) {
     db.close();
     throw error;
@@ -142,8 +143,11 @@ export function openLedger(path: string) {
       ) AS position FROM active_entries
     )
     SELECT snapshot FROM ranked WHERE position=1 ORDER BY sequence DESC LIMIT 8`);
-  function transaction<T>(operation: () => T): T {
-    db.exec("BEGIN IMMEDIATE");
+  function transaction<T>(
+    operation: () => T,
+    mode: "read" | "write" = "write",
+  ): T {
+    db.exec(mode === "read" ? "BEGIN" : "BEGIN IMMEDIATE");
     try {
       const result = operation();
       db.exec("COMMIT");
@@ -184,14 +188,21 @@ export function openLedger(path: string) {
   return {
     close: () => db.close(),
     day(date: string): Day {
-      const rows = entries.all({ day: date });
+      // Read the rows and revision from the same snapshot, even in WAL mode.
+      const { rows, count } = transaction(
+        () => ({
+          rows: entries.all({ day: date }),
+          count: Number(changes.get({ day: date })?.changes),
+        }),
+        "read",
+      );
       const items = rows.filter((row) => !row.deleted).map(decode);
       const deleted = rows.length - items.length;
       return {
         date,
         entries: items,
         totals: total(items),
-        revision: Number(changes.get({ day: date })?.changes) + deleted,
+        revision: count + deleted,
       };
     },
     recent: () => recents.all().map(decode),
