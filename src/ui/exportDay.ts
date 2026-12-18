@@ -11,7 +11,7 @@ const revisions = z.record(z.uuid(), z.int().positive());
 const historySchema = z.object({ date: daySchema, after: revisions });
 const key = (date: string) => `macroscan.copied.v1.${date}`;
 
-function read(date: string) {
+export function readHistory(date: string) {
   try {
     return localStorage.getItem(key(date));
   } catch {
@@ -33,10 +33,15 @@ export type CopyText = {
   checkpoint?: z.infer<typeof historySchema> & { before: string | null };
 };
 
-export function prepare(day: Day, kind: ExportKind): CopyText | string {
+export function prepare(
+  day: Day,
+  kind: ExportKind,
+  before = readHistory(day.date),
+): CopyText | string {
   if (kind === "partial" || kind === "item")
     return { kind, text: markdown(day, kind) };
-  const before = read(day.date);
+  if (kind === "additions" && !navigator.locks)
+    return "Copy history unavailable. Use Copy day.";
   const current = Object.fromEntries(
     day.entries.map((e) => [e.id, e.revision]),
   );
@@ -64,28 +69,42 @@ const success = {
   partial: "Partial day copied",
 };
 
-export function confirmCopy({ kind, checkpoint }: CopyText) {
-  if (checkpoint) {
-    const checked = historySchema.safeParse(checkpoint);
-    if (!checked.success)
-      return "Invalid copy history. Refresh and use Copy day.";
-    const { date, after } = checked.data;
-    const { before } = checkpoint;
-    if (read(date) !== before)
-      return "Copy history changed in another tab. Use Copy day to restart.";
-    try {
-      localStorage.setItem(key(date), JSON.stringify(after));
-    } catch {
-      // A stale checkpoint would include the same additions in the next copy.
-      try {
-        if (before && read(date) === before) localStorage.removeItem(key(date));
-      } catch {
-        // The browser can block all storage access.
-      }
-      return "Copied, but copy history could not be updated. Use Copy day next time.";
-    }
+const unavailable =
+  "Copied, but copy history could not be updated. Use Copy day next time.";
+
+function saveHistory(
+  date: string,
+  before: string | null,
+  after: Record<string, number>,
+  kind: ExportKind,
+) {
+  if (readHistory(date) !== before)
+    return "Copy history changed in another tab. Use Copy day to restart.";
+  try {
+    localStorage.setItem(key(date), JSON.stringify(after));
+    return success[kind];
+  } catch {
+    // A stale checkpoint would include the same additions in the next copy.
+    if (before && readHistory(date) === before)
+      localStorage.removeItem(key(date));
+    return unavailable;
   }
-  return success[kind];
+}
+
+export async function confirmCopy({ kind, checkpoint }: CopyText) {
+  if (!checkpoint) return success[kind];
+  const checked = historySchema.safeParse(checkpoint);
+  if (!checked.success)
+    return "Invalid copy history. Refresh and use Copy day.";
+  const { date, after } = checked.data;
+  if (!navigator.locks) return unavailable;
+  try {
+    return await navigator.locks.request(key(date), () =>
+      saveHistory(date, checkpoint.before, after, kind),
+    );
+  } catch {
+    return unavailable;
+  }
 }
 
 // Safari needs the clipboard request inside the tap, before the day fetch resolves.

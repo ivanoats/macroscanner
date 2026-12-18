@@ -14,7 +14,13 @@ import {
 
 import { sendEntry, type EntryMutation } from "./entryRequest.ts";
 import { EntryEditor } from "./EntryEditor.tsx";
-import { prepare, copyText, confirmCopy, type CopyText } from "./exportDay.ts";
+import {
+  readHistory,
+  prepare,
+  copyText,
+  confirmCopy,
+  type CopyText,
+} from "./exportDay.ts";
 import { DailyTotals } from "./DailyTotals.tsx";
 import { Recents } from "./Recents.tsx";
 import type { Product } from "../adapters/off.ts";
@@ -389,10 +395,11 @@ export function Ledger({ product }: { product?: Product }) {
       );
     if (kind === "partial") return prepare(day, kind);
     try {
+      const before = readHistory(day.date);
       const fresh = await getDay(day.date);
       setDay(fresh);
       setOfflineCopy(false);
-      return prepare(fresh, kind);
+      return prepare(fresh, kind, before);
     } catch {
       setOfflineCopy(true);
       return "Could not refresh this day. A partial copy includes only the entries shown.";
@@ -455,8 +462,10 @@ export function Ledger({ product }: { product?: Product }) {
               type="button"
               className={button()}
               disabled={busy}
-              onClick={() => {
-                setCopy(confirmCopy(fallback));
+              onClick={async () => {
+                setBusy(true);
+                setCopy(await confirmCopy(fallback));
+                setBusy(false);
                 setFallback(null);
               }}
             >

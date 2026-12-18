@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   createEntry,
   total,
@@ -50,15 +50,25 @@ function copy(entries: Entry[], kind: ExportKind = "day") {
   if (typeof value === "string") throw new Error(value);
   return value;
 }
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: (_key: string, run: () => string) => Promise.resolve(run()),
+    },
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
-it("exports only additions and computes the subtotal before rounding", () => {
-  confirmCopy(copy([first]));
+it("exports only additions and computes the subtotal before rounding", async () => {
+  await confirmCopy(copy([first]));
   const entries = [first, added, food("Milk")];
   const item = copy([added], "item");
   expect(item.text).toContain("Individual item");
   expect(item.text).not.toContain(added.id);
-  confirmCopy(item);
+  await confirmCopy(item);
   const result = copy(entries, "additions");
   expect(result.text).toContain("Append only");
   expect(result.text).not.toMatch(/First|Replace/);
@@ -66,25 +76,25 @@ it("exports only additions and computes the subtotal before rounding", () => {
     "Bread \\| jam | 20 g | 28 | 0.6 | 4.0 | 0.5 | Manual, unverified",
   );
   expect(result.text).toContain("| Subtotal | | 55 | 1.1 | 8.0 | 1.0 | |");
-  confirmCopy(result);
+  await confirmCopy(result);
   expect(prepare(day(entries), "additions")).toBe("No new entries to copy.");
   expect(localStorage.getItem(historyKey())).not.toContain("Milk");
 });
 
-it("requires a full snapshot after edits, moves, removals or corrupt history", () => {
-  confirmCopy(copy([first]));
+it("requires a full snapshot after edits, moves, removals or corrupt history", async () => {
+  await confirmCopy(copy([first]));
   for (const rows of [[], [added], [{ ...first, revision: 2 }, added]])
     expect(prepare(day(rows), "additions")).toMatch(/Use Copy day/);
-  confirmCopy(copy([]));
+  await confirmCopy(copy([]));
   expect(copy([added], "additions").text).toContain("Bread");
   localStorage.setItem(historyKey(), "invalid");
   expect(prepare(day([added]), "additions")).toMatch(/Use Copy day first/);
 });
 
-it("does not roll back a newer copy from another tab and reports storage failures", () => {
+it("does not roll back a newer copy from another tab and reports storage failures", async () => {
   const stale = copy([]);
-  confirmCopy(copy([first]));
-  expect(confirmCopy(stale)).toContain("Use Copy day");
+  await confirmCopy(copy([first]));
+  expect(await confirmCopy(stale)).toContain("Use Copy day");
   expect(prepare(day([first]), "additions")).toBe("No new entries to copy.");
   const blocked = vi
     .spyOn(Storage.prototype, "setItem")
@@ -92,7 +102,7 @@ it("does not roll back a newer copy from another tab and reports storage failure
       throw new Error("quota");
     });
   try {
-    expect(confirmCopy(copy([first, added]))).toContain("Use Copy day");
+    expect(await confirmCopy(copy([first, added]))).toContain("Use Copy day");
     expect(prepare(day([first, added]), "additions")).toMatch(
       /Use Copy day first/,
     );
@@ -101,28 +111,28 @@ it("does not roll back a newer copy from another tab and reports storage failure
   }
 });
 
-it("keeps full copies available when browser storage is blocked", () => {
+it("keeps full copies available when browser storage is blocked", async () => {
   const blocked = vi
     .spyOn(window, "localStorage", "get")
     .mockImplementation(() => {
       throw new Error("blocked");
     });
   try {
-    expect(confirmCopy(copy([first]))).toContain("Use Copy day");
+    expect(await confirmCopy(copy([first]))).toContain("Use Copy day");
     expect(prepare(day([first]), "additions")).toMatch(/Use Copy day first/);
   } finally {
     blocked.mockRestore();
   }
 });
 
-it("rejects malformed history before writing browser storage", () => {
+it("rejects malformed history before writing browser storage", async () => {
   for (const checkpoint of [
     { date: "invalid", after: {} },
     { date, after: { invalid: 2 } },
     { date, after: { [first.id]: -1 } },
   ]) {
     expect(
-      confirmCopy({
+      await confirmCopy({
         kind: "day",
         text: "",
         checkpoint: { ...checkpoint, before: null },

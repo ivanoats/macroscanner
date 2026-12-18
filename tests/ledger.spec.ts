@@ -359,3 +359,40 @@ test("copy history survives reload and detects remote additions and undo", async
     await other.close();
   }
 });
+
+test("manual confirmation cannot overwrite a newer copy in another tab", async ({
+  page,
+  context,
+}) => {
+  await context.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", { value: undefined }),
+  );
+  const other = await context.newPage();
+  const date = "2026-03-09";
+  for (const tab of [page, other]) {
+    await tab.goto("/");
+    await tab.getByLabel("Ledger date").fill(date);
+    await expect(tab.getByText("No food logged yet.")).toBeVisible();
+  }
+  await page.getByText("Copy day").click();
+  await expect(page.getByText("I copied it")).toBeVisible();
+  await other.getByText("Manual food").click();
+  for (const [name, value] of Object.entries({
+    "Food name": "Tab oats",
+    "Serving size": "45",
+    "Calories (kcal)": "180",
+    "Protein (g)": "5",
+    "Carbs (g)": "30",
+    "Fat (g)": "4",
+  }))
+    await other.getByLabel(name, { exact: true }).fill(value);
+  await other.getByText("Log item").click();
+  await expect(other.locator(".entry")).toHaveCount(1);
+  await other.getByText("Copy day").click();
+  await other.getByText("I copied it").click();
+  await expect(other.getByText("Day copied", { exact: true })).toBeVisible();
+  await page.getByText("I copied it").click();
+  await expect(page.getByText(/Copy history changed/)).toBeVisible();
+  await page.getByText("Copy new entries").click();
+  await expect(page.getByText("No new entries to copy.")).toBeVisible();
+});

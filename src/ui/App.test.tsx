@@ -38,6 +38,11 @@ const settingsRequest = vi.fn();
 const noTargets = { kcal: null, protein: null, carbs: null, fat: null };
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: (_key: string, run: () => string) => Promise.resolve(run()),
+    },
+  });
   entries.length = 0;
   readDay.mockImplementation((date: string) => {
     const selected = entries.filter((entry) => entry.date === date);
@@ -131,6 +136,7 @@ it("retries an ambiguous save with the same receipt and exports the confirmed da
   expect(partial.value).toContain("Partial day");
   expect(partial.value).not.toContain("Replace");
   click("I copied it");
+  await screen.findByText("Partial day copied");
   expect(localStorage).toHaveLength(0);
   click("Retry save");
   await screen.findByText(/Label confirmed/);
@@ -639,11 +645,13 @@ it("advances copy history only after confirmation and never for a partial day", 
   click("Copy partial day");
   await screen.findByText("I copied it");
   click("I copied it");
+  await screen.findByText("Partial day copied");
   click("Copy new entries");
   await screen.findByText(/Use Copy day first/);
   click("Copy day");
   await screen.findByText("I copied it");
   click("I copied it");
+  await screen.findByText("Day copied");
   click("Copy new entries");
   await screen.findByText("No new entries to copy.");
   change("Ledger date", "2000-01-01");
