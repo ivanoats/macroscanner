@@ -24,7 +24,10 @@ function today() {
     .slice(0, 10);
 }
 async function getDay(date: string) {
-  const res = await fetch("/api/days/" + date, { cache: "no-store" });
+  const res = await fetch(`/api/days/${date}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
   if (!res.ok) throw Error();
   return (await res.json()) as Day;
 }
@@ -107,12 +110,14 @@ type EditResult =
   | { kind: "save" | "undo"; receipt: Entry }
   | { kind: "conflict"; current: Entry | null };
 
+function conflictNotice(current: Entry | null, date: string) {
+  return current
+    ? `Undo skipped. This entry changed on another device. The entry is now on ${date}.`
+    : "Undo skipped. This entry was removed.";
+}
 function editNotice(result: EditResult, day: Day) {
-  if (result.kind === "conflict") {
-    return result.current
-      ? `Undo skipped. This entry changed on another device. Showing ${day.date}.`
-      : "Undo skipped. This entry was removed.";
-  }
+  if (result.kind === "conflict")
+    return conflictNotice(result.current, day.date);
   const current = day.entries.find((item) => item.id === result.receipt.id);
   if (!current)
     return "This entry was moved or removed after the change. Check Recents for its latest portion.";
@@ -127,7 +132,7 @@ export function Ledger({ product }: { product?: Product }) {
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState<EntryMutation>();
+  const [pending, setPending] = useState<EntryMutation | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [copy, setCopy] = useState("");
@@ -139,7 +144,7 @@ export function Ledger({ product }: { product?: Product }) {
   const [undoEdit, setUndoEdit] = useState<Edit | null>(null);
   const dateControl = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
-  const completion = useRef<EditResult | null>(null);
+  const completion = useRef<{ date: string; result: EditResult } | null>(null);
   const [finishing, setFinishing] = useState(false);
   const locked = busy || Boolean(pending) || Boolean(editId) || finishing;
 
@@ -154,7 +159,7 @@ export function Ledger({ product }: { product?: Product }) {
     restoreFocus.current = true;
     setEditId(null);
     if (!destination) return;
-    completion.current = result ?? null;
+    completion.current = result ? { date: destination, result } : null;
     setFinishing(true);
     if (destination !== date) setDate(destination);
     else await refresh(destination);
@@ -162,7 +167,7 @@ export function Ledger({ product }: { product?: Product }) {
 
   async function finishUndo(response: Response) {
     const result = await response.json();
-    setPending(undefined);
+    setPending(null);
     setUndoEdit(null);
     if (response.status === 409) {
       const current: Entry | null = result.current ?? null;
@@ -216,7 +221,19 @@ export function Ledger({ product }: { product?: Product }) {
   });
   const preview = label.success ? resolveServing(label.data) : null;
 
+  function refreshFailed(date: string) {
+    const result = completion.current?.result;
+    setFinishing(false);
+    if (result?.kind === "conflict") {
+      setNotice(conflictNotice(result.current, date));
+    } else if (result) {
+      setNotice("Change received. Refresh to check the latest version.");
+    }
+    setError("Could not load this day.");
+  }
+
   async function refresh(date: string) {
+    if (completion.current?.date !== date) completion.current = null;
     const n = ++sequence.current;
     setDay(undefined);
     setError("");
@@ -226,7 +243,7 @@ export function Ledger({ product }: { product?: Product }) {
       const fresh = await getDay(date);
       if (n === sequence.current) {
         if (completion.current) {
-          setNotice(editNotice(completion.current, fresh));
+          setNotice(editNotice(completion.current.result, fresh));
           completion.current = null;
         }
         setFinishing(false);
@@ -234,11 +251,7 @@ export function Ledger({ product }: { product?: Product }) {
         return fresh;
       }
     } catch {
-      if (n === sequence.current) {
-        completion.current = null;
-        setFinishing(false);
-        setError("Could not load this day.");
-      }
+      if (n === sequence.current) refreshFailed(date);
     }
     return null;
   }
@@ -283,9 +296,25 @@ export function Ledger({ product }: { product?: Product }) {
       },
     );
   }
+  async function rejectWrite(write: EntryMutation, status: number) {
+    setPending(null);
+    if (!("label" in write)) {
+      await refresh(date);
+      setError(
+        "This entry changed or is unavailable. Check the refreshed day before trying again.",
+      );
+      return;
+    }
+    setError(
+      status === 409
+        ? "Entry conflict. Check the day before logging again."
+        : "Check the label and date.",
+    );
+  }
   async function submit(write: EntryMutation) {
     if (saving.current) return;
     saving.current = true;
+    completion.current = null;
     setBusy(true);
     setNotice("");
     setCopy("");
@@ -299,23 +328,11 @@ export function Ledger({ product }: { product?: Product }) {
         return;
       }
       if ([400, 404, 409, 422].includes(response.status)) {
-        setPending(undefined);
-        if (!("label" in write)) {
-          await refresh(date);
-          setError(
-            "This entry changed or is unavailable. Check the refreshed day before trying again.",
-          );
-          return;
-        }
-        setError(
-          response.status === 409
-            ? "Entry conflict. Check the day before logging again."
-            : "Check the label and date.",
-        );
+        await rejectWrite(write, response.status);
         return;
       }
       if (!response.ok) throw Error();
-      setPending(undefined);
+      setPending(null);
       setEditing(false);
       setForm(blank);
       clearImport();
@@ -688,7 +705,7 @@ export function Ledger({ product }: { product?: Product }) {
       {error && (
         <p role="alert">
           {error}{" "}
-          {!pending && (
+          {!pending && (editing || editId) && (
             <button className={button()} onClick={() => refresh(date)}>
               Refresh
             </button>
@@ -704,7 +721,9 @@ export function Ledger({ product }: { product?: Product }) {
           {pending.expectedRevision > 0 ? "Retry undo" : "Retry save"}
         </button>
       )}
-      <span aria-live="polite" aria-atomic="true">{notice}</span>
+      <span aria-live="polite" aria-atomic="true">
+        {notice}
+      </span>
       {day?.date === date && renderDay(day)}
       {!editId && !editing && (
         <>

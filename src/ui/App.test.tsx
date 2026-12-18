@@ -33,8 +33,15 @@ const item = {
   },
 };
 const entries: Entry[] = [];
+const readDay = vi.fn();
 beforeEach(() => {
   entries.length = 0;
+  readDay.mockImplementation((date: string) => {
+    const selected = entries.filter((entry) => entry.date === date);
+    return Promise.resolve(
+      Response.json({ date, entries: selected, totals: total(selected) }),
+    );
+  });
   recent.mockImplementation(() => Promise.resolve(Response.json(entries)));
   Element.prototype.scrollIntoView = vi.fn();
   lookup.mockImplementation(() => Promise.resolve(Response.json(item)));
@@ -78,11 +85,7 @@ beforeEach(() => {
     if (url === "/api/recent") return recent();
     if (opts?.method === "DELETE") return remove(opts.body);
     if (opts?.method === "PUT") return save(opts.body);
-    const date = url.split("/").pop();
-    const selected = entries.filter((entry) => entry.date === date);
-    return Promise.resolve(
-      Response.json({ date, entries: selected, totals: total(selected) }),
-    );
+    return readDay(url.split("/").pop());
   });
   render(<App />);
 });
@@ -446,4 +449,17 @@ it("announces a deleted entry when undo conflicts", async () => {
   entries.length = 0;
   click("Undo edit");
   await screen.findByText("Undo skipped. This entry was removed.");
+  expect(screen.queryByText("Undo edit")).toBeNull();
+});
+
+it("unlocks after an edit refresh fails and checks the receipt on refresh without writing again", async () => {
+  await editSpread();
+  change("Quantity", "50");
+  readDay.mockRejectedValueOnce(new Error("timeout"));
+  click("Save changes");
+  await screen.findByText(/Change received/);
+  expect(document.activeElement).toBe(screen.getByLabelText("Ledger date"));
+  click("Refresh");
+  await screen.findByText("Edit saved.");
+  expect(save).toHaveBeenCalledTimes(2);
 });
