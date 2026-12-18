@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  daySchema,
   markdown,
   total,
   type Day,
@@ -7,6 +8,7 @@ import {
 } from "../domain/ledger.ts";
 
 const revisions = z.record(z.uuid(), z.int().positive());
+const historySchema = z.object({ date: daySchema, after: revisions });
 const key = (date: string) => `macroscan.copied.v1.${date}`;
 
 function read(date: string) {
@@ -28,7 +30,7 @@ function parse(raw: string | null) {
 export type CopyText = {
   kind: ExportKind;
   text: string;
-  checkpoint?: { date: string; before: string | null; after: string };
+  checkpoint?: z.infer<typeof historySchema> & { before: string | null };
 };
 
 export function prepare(day: Day, kind: ExportKind): CopyText | string {
@@ -38,7 +40,7 @@ export function prepare(day: Day, kind: ExportKind): CopyText | string {
   const current = Object.fromEntries(
     day.entries.map((e) => [e.id, e.revision]),
   );
-  const checkpoint = { date: day.date, before, after: JSON.stringify(current) };
+  const checkpoint = { date: day.date, before, after: current };
   if (kind === "day") return { kind, text: markdown(day), checkpoint };
   const previous = parse(before);
   if (!previous) return "Use Copy day first on this device.";
@@ -64,11 +66,15 @@ const success = {
 
 export function confirmCopy({ kind, checkpoint }: CopyText) {
   if (checkpoint) {
-    const { date, before, after } = checkpoint;
+    const checked = historySchema.safeParse(checkpoint);
+    if (!checked.success)
+      return "Invalid copy history. Refresh and use Copy day.";
+    const { date, after } = checked.data;
+    const { before } = checkpoint;
     if (read(date) !== before)
       return "Copy history changed in another tab. Use Copy day to restart.";
     try {
-      localStorage.setItem(key(date), after);
+      localStorage.setItem(key(date), JSON.stringify(after));
     } catch {
       // A stale checkpoint would include the same additions in the next copy.
       try {
@@ -91,7 +97,7 @@ export async function copyText(result: Promise<CopyText | string>) {
       return new Blob([value.text], { type: "text/plain" });
     });
     // A synchronous permission failure can leave the blob promise unconsumed.
-    void blob.catch(() => undefined);
+    blob.catch(() => undefined);
     try {
       await navigator.clipboard.write([
         new ClipboardItem({ "text/plain": blob }),

@@ -140,7 +140,7 @@ export function Ledger({ product }: { product?: Product }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [copy, setCopy] = useState("");
-  const [fallback, setFallback] = useState<CopyText>();
+  const [fallback, setFallback] = useState<CopyText | null>(null);
   const [offlineCopy, setOfflineCopy] = useState(false);
   const sequence = useRef(0);
   const saving = useRef(false);
@@ -249,7 +249,7 @@ export function Ledger({ product }: { product?: Product }) {
     setDay(undefined);
     setError("");
     setCopy("");
-    setFallback(undefined);
+    setFallback(null);
     setOfflineCopy(false);
     try {
       const fresh = await getDay(date);
@@ -330,7 +330,7 @@ export function Ledger({ product }: { product?: Product }) {
     setBusy(true);
     setNotice("");
     setCopy("");
-    setFallback(undefined);
+    setFallback(null);
     setOfflineCopy(false);
     setPending(write);
     setError("");
@@ -371,7 +371,7 @@ export function Ledger({ product }: { product?: Product }) {
   }
   async function exportLog(day: Day, kind: ExportKind, entry?: Entry) {
     setBusy(true);
-    setFallback(undefined);
+    setFallback(null);
     setCopy("");
     try {
       const result = await copyText(prepareCopy(day, kind, entry));
@@ -457,7 +457,7 @@ export function Ledger({ product }: { product?: Product }) {
               disabled={busy}
               onClick={() => {
                 setCopy(confirmCopy(fallback));
-                setFallback(undefined);
+                setFallback(null);
               }}
             >
               I copied it
@@ -670,7 +670,7 @@ export function Ledger({ product }: { product?: Product }) {
                     onClick={() => {
                       setError("");
                       setCopy("");
-                      setFallback(undefined);
+                      setFallback(null);
                       setOfflineCopy(false);
                       setNotice("");
                       setEditId(entry.id);

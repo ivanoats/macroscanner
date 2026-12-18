@@ -131,7 +131,7 @@ it("retries an ambiguous save with the same receipt and exports the confirmed da
   expect(partial.value).toContain("Partial day");
   expect(partial.value).not.toContain("Replace");
   click("I copied it");
-  expect(localStorage.length).toBe(0);
+  expect(localStorage).toHaveLength(0);
   click("Retry save");
   await screen.findByText(/Label confirmed/);
   expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);

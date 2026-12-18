@@ -8,6 +8,12 @@ import {
 } from "../domain/ledger.ts";
 import { prepare, confirmCopy } from "./exportDay.ts";
 
+function historyKey() {
+  const name = localStorage.key(0);
+  if (!name) throw new Error("Missing copy history");
+  return name;
+}
+
 const date = "2026-11-01";
 function food(name: string) {
   return createEntry({
@@ -62,7 +68,7 @@ it("exports only additions and computes the subtotal before rounding", () => {
   expect(result.text).toContain("| Subtotal | | 55 | 1.1 | 8.0 | 1.0 | |");
   confirmCopy(result);
   expect(prepare(day(entries), "additions")).toBe("No new entries to copy.");
-  expect(localStorage.getItem(localStorage.key(0)!)).not.toContain("Milk");
+  expect(localStorage.getItem(historyKey())).not.toContain("Milk");
 });
 
 it("requires a full snapshot after edits, moves, removals or corrupt history", () => {
@@ -71,7 +77,7 @@ it("requires a full snapshot after edits, moves, removals or corrupt history", (
     expect(prepare(day(rows), "additions")).toMatch(/Use Copy day/);
   confirmCopy(copy([]));
   expect(copy([added], "additions").text).toContain("Bread");
-  localStorage.setItem(localStorage.key(0)!, "invalid");
+  localStorage.setItem(historyKey(), "invalid");
   expect(prepare(day([added]), "additions")).toMatch(/Use Copy day first/);
 });
 
@@ -106,5 +112,22 @@ it("keeps full copies available when browser storage is blocked", () => {
     expect(prepare(day([first]), "additions")).toMatch(/Use Copy day first/);
   } finally {
     blocked.mockRestore();
+  }
+});
+
+it("rejects malformed history before writing browser storage", () => {
+  for (const checkpoint of [
+    { date: "invalid", after: {} },
+    { date, after: { invalid: 2 } },
+    { date, after: { [first.id]: -1 } },
+  ]) {
+    expect(
+      confirmCopy({
+        kind: "day",
+        text: "",
+        checkpoint: { ...checkpoint, before: null },
+      }),
+    ).toMatch(/Invalid copy history/);
+    expect(localStorage).toHaveLength(0);
   }
 });
