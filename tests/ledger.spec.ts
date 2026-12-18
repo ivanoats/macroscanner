@@ -185,6 +185,9 @@ test("an edit moves one entry, survives a lost response, and protects another de
     await expect(page.getByLabel("Portion unit").locator("option")).toHaveCount(
       2,
     );
+    await page.getByText("Cancel").click();
+    await expect(page.getByLabel("Ledger date")).toBeFocused();
+    await page.getByRole("button", { name: /Edit Drink/ }).click();
     await page.getByLabel("Entry date").fill(destination);
     await page.getByLabel("Quantity").fill("250");
     await expect(page.getByText(/Your edit/)).toContainText(
@@ -207,6 +210,8 @@ test("an edit moves one entry, survives a lost response, and protects another de
     await expect(page.getByLabel("Quantity")).toBeDisabled();
     await page.getByText("Retry edit").click();
     await expect(page.getByLabel("Ledger date")).toHaveValue(destination);
+    await expect(page.getByLabel("Ledger date")).toBeFocused();
+    await expect(page.getByText("Edit saved.")).toBeVisible();
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("250 mL");
     await expect(row).toContainText("Open Food Facts · Label confirmed");
@@ -218,7 +223,10 @@ test("an edit moves one entry, survives a lost response, and protects another de
     await expect(other.getByText(/Your edit/)).toContainText("300 mL");
     await other.getByText("Discard draft and refresh").click();
     await expect(other.getByLabel("Ledger date")).toHaveValue(destination);
+    await expect(other.getByLabel("Ledger date")).toBeFocused();
     await page.getByText("Undo edit").click();
+    await expect(page.getByText("Edit undone.")).toBeVisible();
+    await expect(page.getByLabel("Ledger date")).toBeFocused();
     await expect(page.getByLabel("Ledger date")).toHaveValue(original);
     await expect(row).toContainText("330 mL");
     await page.reload();
