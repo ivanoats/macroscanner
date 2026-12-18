@@ -720,7 +720,7 @@ export function Ledger({ product }: { product?: Product }) {
         {renderLabel()}
         <p aria-live="polite">
           {preview
-            ? portionText(preview) + " · " + summary(preview.nutrients)
+            ? `${portionText(preview)} · ${summary(preview.nutrients)}`
             : "Enter all values and a positive serving size and quantity."}
         </p>
         <div className="row">
