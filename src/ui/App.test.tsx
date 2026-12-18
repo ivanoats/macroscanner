@@ -563,6 +563,30 @@ it("retries a target write with its original key and shows any newer targets", a
   );
 });
 
+it("keeps the original key through a rejected retry and honors a confirmed write when the read fails", async () => {
+  await screen.findByText("Set targets");
+  click("Set targets");
+  change("Calories (kcal)", "2050");
+  settingsRequest
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(
+      Response.json({ revision: 1, targets: { ...noTargets, kcal: 2050 } }),
+    )
+    .mockRejectedValueOnce(new Error("offline"));
+  click("Save targets");
+  await screen.findByText("Retry save");
+  click("Retry save");
+  await screen.findByText(/Save not confirmed/);
+  click("Retry save");
+  await screen.findByText(/Daily targets saved. Refresh/);
+  screen.getByText("of 2050 kcal");
+  const writes = settingsRequest.mock.calls
+    .slice(1, 4)
+    .map(([req]) => req.body);
+  expect(new Set(writes).size).toBe(1);
+});
+
 it("hides stale targets after closing an unconfirmed save until refresh", async () => {
   await screen.findByText("Set targets");
   click("Set targets");

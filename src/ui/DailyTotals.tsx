@@ -19,14 +19,18 @@ const metrics = [
 type Targets = Settings["targets"];
 type Draft = Record<keyof Targets, string>;
 
-async function readSettings(signal?: AbortSignal) {
-  const timeout = AbortSignal.timeout(15000);
-  const response = await fetch("/api/settings", {
-    cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  if (!response.ok) throw new Error("Settings unavailable");
-  return settingsSchema.parse(await response.json());
+async function readSettings(controller = new AbortController()) {
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch("/api/settings", {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("Settings unavailable");
+    return settingsSchema.parse(await response.json());
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function TargetProgress({
@@ -120,15 +124,21 @@ function TargetEditor({
         setPending(null);
         return;
       }
-      if ([400, 403, 404, 422].includes(response.status)) {
-        setPending(null);
+      if (!pending && [400, 403, 404, 422].includes(response.status)) {
         setError("Could not save targets. Check the values and connection.");
         return;
       }
       if (!response.ok) throw new Error("Save unconfirmed");
       const saved = settingsSchema.parse(await response.json());
       // A retry can acknowledge an earlier save after another device changed it.
-      const latest = pending ? await readSettings() : saved;
+      const latest = pending ? await readSettings().catch(() => null) : saved;
+      if (!latest) {
+        onClose(
+          saved,
+          "Daily targets saved. Refresh to check for newer changes.",
+        );
+        return;
+      }
       onClose(
         latest,
         latest.revision === saved.revision
@@ -236,15 +246,19 @@ export function DailyTotals({
   const restoreFocus = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
-    readSettings(controller.signal).then(
+    let active = true;
+    readSettings(controller).then(
       (value) => {
-        if (!controller.signal.aborted) setSettings(value);
+        if (active) setSettings(value);
       },
       () => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (active) setFailed(true);
       },
     );
-    return () => controller.abort();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
   useEffect(() => {
     if (!editing && restoreFocus.current) {

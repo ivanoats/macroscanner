@@ -245,6 +245,9 @@ test("daily targets follow dates and devices without overwriting a newer revisio
   await page.goto("/");
   const other = await browser.newPage({ baseURL });
   try {
+    await other.addInitScript(() => {
+      Reflect.deleteProperty(AbortSignal, "any");
+    });
     await other.goto("/");
     await other.getByText("Set targets").click();
     await other.getByLabel("Calories (kcal)").fill("1800");
