@@ -1,3 +1,4 @@
+import type { Match } from "../adapters/search.ts";
 import { button, card, fieldInput } from "../../styled-system/recipes";
 import { Ledger } from "./Ledger.tsx";
 import { useRef, useState, useEffect } from "react";
@@ -7,6 +8,9 @@ import type { Result } from "../adapters/off.ts";
 export function App() {
   const video = useRef<HTMLVideoElement>(null);
   const session = useRef<AbortController | null>(null);
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [searching, setSearching] = useState(false);
   const [raw, setRaw] = useState("");
   const [eight, setEight] = useState("");
   const [restored, setRestored] = useState(false);
@@ -16,6 +20,8 @@ export function App() {
     useState<Extract<Result, { status: "found" }>>();
   const length = raw.replace(/[ -]/g, "").length;
   function cancel() {
+    setMatches([]);
+    setSearching(false);
     session.current?.abort();
     setActive(false);
     setMessage("");
@@ -38,6 +44,49 @@ export function App() {
       window.removeEventListener("macroscan-restored", reviewRestore);
     };
   }, []);
+  async function search() {
+    if (searching || query.trim().length < 2) return;
+    cancel();
+    setProduct(undefined);
+    const controller = (session.current = new AbortController());
+    setSearching(true);
+    setMessage("Searching Open Food Facts…");
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setSearching(false);
+      setMessage("Search timed out. Please try again.");
+    }, 12000);
+    controller.signal.addEventListener("abort", () => clearTimeout(timeout), {
+      once: true,
+    });
+    try {
+      const res = await fetch("/api/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-MacroScan": "1" },
+        body: JSON.stringify({ query: query.trim() }),
+        signal: controller.signal,
+      });
+      const data = await res.json();
+      if (controller.signal.aborted) return;
+      if (res.status === 429)
+        return setMessage("Please wait a minute before searching again.");
+      if (res.status === 400)
+        return setMessage("Try a simpler food or brand name.");
+      if (!res.ok || !Array.isArray(data.items)) throw new Error("Unavailable");
+      setMatches(data.items);
+      setMessage(
+        data.items.length
+          ? "Choose a product to review its label."
+          : "No matches. Try fewer words or use Manual food.",
+      );
+    } catch {
+      if (!controller.signal.aborted)
+        setMessage("Search unavailable. Try again or use Manual food.");
+    } finally {
+      clearTimeout(timeout);
+      if (!controller.signal.aborted) setSearching(false);
+    }
+  }
   async function lookup(code: Barcode | null) {
     cancel();
     setProduct(undefined);
@@ -146,7 +195,7 @@ export function App() {
         </div>
         <aside className={card()}>
           <h2>Find a product</h2>
-          <p>Scan the barcode on a package or enter its digits.</p>
+          <p>Scan a package, enter its digits or search by name.</p>
           <div className="camera">
             <div className="view" hidden={!active}>
               <video ref={video} playsInline muted hidden={!active} />
@@ -205,6 +254,37 @@ export function App() {
               </select>
             )}
           </form>
+          <form
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              return search();
+            }}
+          >
+            <label htmlFor="food-query">Food or brand name</label>
+            <div className="row">
+              <input
+                id="food-query"
+                type="search"
+                className={fieldInput()}
+                value={query}
+                maxLength={100}
+                placeholder="Three Bridges egg bites"
+                onChange={(e) => {
+                  cancel();
+                  setQuery(e.target.value);
+                }}
+              />
+              <button
+                className={button()}
+                type="submit"
+                disabled={searching || query.trim().length < 2}
+              >
+                Search
+              </button>
+            </div>
+            <small>Search sends your words to Open Food Facts.</small>
+          </form>
           <div role="status">
             {message}
             {product && (
@@ -215,6 +295,28 @@ export function App() {
               </article>
             )}
           </div>
+          {matches.map(({ code, name, brand }) => (
+            <button
+              type="button"
+              key={code}
+              className={`${button({ variant: "secondary" })} food-match`}
+              onClick={() =>
+                lookup(
+                  barcode(
+                    code,
+                    code.length === 8
+                      ? "EAN_8"
+                      : code.length === 12
+                        ? "UPC_A"
+                        : "EAN_13",
+                  ),
+                )
+              }
+            >
+              {name} · {brand && `${brand} · `}
+              {code}
+            </button>
+          ))}
         </aside>
       </fieldset>
       <footer>

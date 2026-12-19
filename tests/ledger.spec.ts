@@ -419,3 +419,57 @@ test("a restored ledger pauses the old tab and starts fresh copy history", async
   await page.getByText("Copy new entries").click();
   await expect(page.getByText(/Use Copy day first/)).toBeVisible();
 });
+
+test("food search offers choices and imports only the selected label", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const input = page.getByLabel("Food or brand name");
+  const submit = page.getByRole("button", { name: "Search", exact: true });
+  await page.route("**/api/search", (route) => {
+    const { query } = route.request().postDataJSON();
+    if (query === "offline") return route.abort();
+    return route.fulfill({
+      json: {
+        items:
+          query === "drink"
+            ? [
+                {
+                  code: "5449000000996",
+                  name: "Canned drink",
+                  brand: "Example",
+                },
+              ]
+            : [],
+      },
+    });
+  });
+  for (const query of ["offline", "missing", "drink"]) {
+    await input.fill(query);
+    await submit.click();
+    if (query !== "drink") {
+      await expect(
+        page.getByText(
+          query === "offline" ? /Search unavailable/ : /No matches/,
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Manual food" }),
+      ).toBeEnabled();
+    }
+  }
+  await expect(page.getByLabel("Food name", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /Canned drink/ }).click();
+  await expect(page.getByLabel("Food name", { exact: true })).toHaveValue(
+    "Drink",
+  );
+  await expect(page.getByLabel("Protein (g)", { exact: true })).toHaveValue(
+    "0",
+  );
+  await expect(page.locator(".entry")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

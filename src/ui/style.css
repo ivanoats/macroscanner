@@ -240,3 +240,14 @@ a:focus-visible {
 .with-targets progress::-moz-progress-bar {
   background: var(--colors-accent);
 }
+
+.food-match {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  margin-top: var(--spacing-2);
+  padding-block: var(--spacing-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}

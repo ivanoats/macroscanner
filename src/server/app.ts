@@ -1,3 +1,4 @@
+import { searchSchema, searchFoods } from "../adapters/search.ts";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
@@ -62,6 +63,7 @@ export function createApp(
       return Promise.resolve(c.text("Unexpected request", 403));
     if (
       c.req.path !== "/api/lookup" &&
+      c.req.path !== "/api/search" &&
       (c.req.header("x-macroscan-generation") ?? "0") !== ledger.generation
     )
       return Promise.resolve(c.json({ status: "restored" }, 412));
@@ -129,6 +131,20 @@ export function createApp(
       original.values.fat === label.fat;
     const entry = ledger.save(input.data, matchesCatalog);
     return entry ? c.json(entry) : c.json({ status: "conflict" }, 409);
+  });
+  let searches: number[] = [];
+  app.post("/api/search", bodyLimit({ maxSize: 1024 }), async (c) => {
+    const input = searchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({ status: "invalid" }, 400);
+    const now = Date.now();
+    searches = searches.filter((time) => time > now - 60000);
+    if (searches.length >= 10) return c.json({ status: "limited" }, 429);
+    searches.push(now);
+    try {
+      return c.json({ items: await searchFoods(input.data.query, request) });
+    } catch {
+      return c.json({ status: "unavailable" }, 503);
+    }
   });
   app.post("/api/lookup", bodyLimit({ maxSize: 1024 }), async (c) => {
     const body = await c.req
