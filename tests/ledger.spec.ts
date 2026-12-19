@@ -459,7 +459,13 @@ test("food search offers choices and imports only the selected label", async ({
     }
   }
   await expect(page.getByLabel("Food name", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: /Canned drink/ }).click();
+  const match = page.getByRole("button", { name: /Canned drink/ });
+  await page.route("**/api/lookup", (route) => route.abort(), { times: 1 });
+  await match.press("Enter");
+  await expect(page.getByText(/Cannot reach the lookup/)).toBeFocused();
+  await submit.click();
+  await match.press("Enter");
+  await expect(page.getByLabel("Food name", { exact: true })).toBeFocused();
   await expect(page.getByLabel("Food name", { exact: true })).toHaveValue(
     "Drink",
   );

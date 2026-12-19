@@ -140,7 +140,7 @@ function editNotice(result: EditResult, day: Day) {
   return result.kind === "save" ? "Edit saved." : "Edit undone.";
 }
 
-export function Ledger({ product }: { product?: Product }) {
+export function Ledger({ product }: { product?: Product | null }) {
   const [date, setDate] = useState(today);
   const [day, setDay] = useState<Day>();
   const [form, setForm] = useState(blank);
@@ -194,6 +194,7 @@ export function Ledger({ product }: { product?: Product }) {
     }
   }
   const initial = useRef(blank);
+  const foodName = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLFormElement>(null);
   function clearImport() {
     setImported(null);
@@ -205,9 +206,10 @@ export function Ledger({ product }: { product?: Product }) {
     setForm(draft);
     setImported(match);
     setEditing(true);
-    requestAnimationFrame(() =>
-      panel.current?.scrollIntoView({ block: "start" }),
-    );
+    requestAnimationFrame(() => {
+      foodName.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView({ block: "start" });
+    });
   }
   const handledProduct = useRef<Product | null>(null);
   useEffect(() => {
@@ -534,6 +536,7 @@ export function Ledger({ product }: { product?: Product }) {
         <label>
           Food name
           <input
+            ref={foodName}
             className={fieldInput()}
             required
             maxLength={180}

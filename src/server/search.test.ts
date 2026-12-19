@@ -5,23 +5,25 @@ import { createApp } from "./app.ts";
 it("filters invalid and duplicate matches and caps provider requests", async () => {
   const ledger = openLedger(":memory:");
   const origin = "http://127.0.0.1:3001";
-  const request = vi.fn(async (_url: RequestInfo | URL) =>
-    Response.json({
-      hits: [
-        {
-          code: "742753327019",
-          product_name: "Egg bites",
-          brands: ["xx:Three Bridges"],
-        },
-        {
-          code: "0742753327019",
-          product_name: "Egg bites",
-          brands: ["xx:Three Bridges"],
-        },
-        { code: "00000000", product_name: "Bad" },
-        { code: "041303001234", product_name: "Invalid" },
-      ],
-    }),
+  const request = vi.fn((_url: RequestInfo | URL) =>
+    Promise.resolve(
+      Response.json({
+        hits: [
+          {
+            code: "742753327019",
+            product_name: "Egg bites",
+            brands: ["xx:Three Bridges"],
+          },
+          {
+            code: "0742753327019",
+            product_name: "Egg bites",
+            brands: ["xx:Three Bridges"],
+          },
+          { code: "00000000", product_name: "Bad" },
+          { code: "041303001234", product_name: "Invalid" },
+        ],
+      }),
+    ),
   );
   const app = createApp(origin, request, ledger);
   const search = (query: string, site = origin) =>

@@ -15,9 +15,12 @@ export function App() {
   const [eight, setEight] = useState("");
   const [restored, setRestored] = useState(false);
   const [active, setActive] = useState(false);
+  const lookupStatus = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState("");
-  const [product, setProduct] =
-    useState<Extract<Result, { status: "found" }>>();
+  const [product, setProduct] = useState<Extract<
+    Result,
+    { status: "found" }
+  > | null>(null);
   const length = raw.replace(/[ -]/g, "").length;
   function cancel() {
     setMatches([]);
@@ -47,7 +50,7 @@ export function App() {
   async function search() {
     if (searching || query.trim().length < 2) return;
     cancel();
-    setProduct(undefined);
+    setProduct(null);
     const controller = (session.current = new AbortController());
     setSearching(true);
     setMessage("Searching Open Food Facts…");
@@ -68,10 +71,14 @@ export function App() {
       });
       const data = await res.json();
       if (controller.signal.aborted) return;
-      if (res.status === 429)
-        return setMessage("Please wait a minute before searching again.");
-      if (res.status === 400)
-        return setMessage("Try a simpler food or brand name.");
+      if (res.status === 429) {
+        setMessage("Please wait a minute before searching again.");
+        return;
+      }
+      if (res.status === 400) {
+        setMessage("Try a simpler food or brand name.");
+        return;
+      }
       if (!res.ok || !Array.isArray(data.items)) throw new Error("Unavailable");
       setMatches(data.items);
       setMessage(
@@ -89,7 +96,7 @@ export function App() {
   }
   async function lookup(code: Barcode | null) {
     cancel();
-    setProduct(undefined);
+    setProduct(null);
     if (!code)
       return setMessage("Check the barcode length, format and check digit.");
     setRaw(code.raw);
@@ -133,7 +140,7 @@ export function App() {
   }
   async function start() {
     cancel();
-    setProduct(undefined);
+    setProduct(null);
     setActive(true);
     const controller = (session.current = new AbortController());
     try {
@@ -227,7 +234,7 @@ export function App() {
                 required
                 onChange={(e) => {
                   cancel();
-                  setProduct(undefined);
+                  setProduct(null);
                   setRaw(e.target.value);
                   setEight("");
                 }}
@@ -245,7 +252,7 @@ export function App() {
                 onChange={(e) => {
                   cancel();
                   setEight(e.target.value);
-                  setProduct(undefined);
+                  setProduct(null);
                 }}
               >
                 <option value="">Choose format</option>
@@ -285,7 +292,7 @@ export function App() {
             </div>
             <small>Search sends your words to Open Food Facts.</small>
           </form>
-          <div role="status">
+          <div role="status" ref={lookupStatus} tabIndex={-1}>
             {message}
             {product && (
               <article className={card()}>
@@ -300,7 +307,10 @@ export function App() {
               type="button"
               key={code}
               className={`${button({ variant: "secondary" })} food-match`}
-              onClick={() => lookup(catalogBarcode(code))}
+              onClick={() => {
+                lookupStatus.current?.focus();
+                return lookup(catalogBarcode(code));
+              }}
             >
               {name} · {brand && `${brand} · `}
               {code}
