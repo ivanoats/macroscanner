@@ -198,6 +198,12 @@ Provide a host-side daily consistent SQLite backup and versioned JSON export/imp
 
 Restore into a temporary database. Validate schema version, integrity, references, counts and daily totals before replacing the live file. Require explicit confirmation and a rollback copy. Stop writes during the swap. Invalidate stale device caches after restore and require review of outstanding mutations before replay.
 
+The [host recovery commands](docs/recovery.md) use archive format 1 for
+ledger schema 4. The server returns `X-MacroScan-Generation` on API responses.
+After a restore, clients must send the current generation on ledger writes.
+A stale generation returns HTTP 412. Pause the old tab, review pending changes
+and reload before resuming. Keep Markdown copy history separate per generation.
+
 ## Markdown for chat
 
 Offer **Copy item**, **Copy day** and **Copy new entries**. Escape pipes, backslashes and embedded line breaks in user and provider text. Use a selectable text fallback when clipboard access fails. Include units, source and verification. Omit private notes, credentials and internal IDs.

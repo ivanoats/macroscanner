@@ -17,7 +17,9 @@
     "prebuild": "panda codegen && panda cssgen -m -o styled-system/verdant.css",
     "test:coverage": "vitest run src --coverage --coverage.reporter=text --coverage.reporter=lcov --coverage.include=src/**/*.ts --coverage.include=src/**/*.tsx",
     "pretest": "npm run prebuild",
-    "pretest:coverage": "npm run prebuild"
+    "pretest:coverage": "npm run prebuild",
+    "backup": "node src/server/recovery.ts backup",
+    "restore": "node src/server/recovery.ts restore"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

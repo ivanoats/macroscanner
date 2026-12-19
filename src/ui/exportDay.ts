@@ -1,3 +1,4 @@
+import { historyNamespace } from "./ledgerFetch.ts";
 import { z } from "zod";
 import {
   daySchema,
@@ -9,7 +10,7 @@ import {
 
 const revisions = z.record(z.uuid(), z.int().positive());
 const historySchema = z.object({ date: daySchema, after: revisions });
-const key = (date: string) => `macroscan.copied.v1.${date}`;
+const key = (date: string) => `macroscan.copied.${historyNamespace()}.${date}`;
 
 export function readHistory(date: string) {
   try {

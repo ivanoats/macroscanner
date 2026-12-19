@@ -18,3 +18,10 @@ playwright-report/
 
 styled-system/
 coverage/
+
+# Recovery bundles may be stored outside the default backup directory.
+macroscan-????-??-??T*/
+.building-*/
+.restore-*/
+rollback/
+ledger.json

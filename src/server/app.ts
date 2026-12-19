@@ -52,6 +52,7 @@ export function createApp(
     return next();
   });
   app.use("/api/*", (c, next) => {
+    c.header("X-MacroScan-Generation", ledger.generation);
     if (c.req.method === "GET" || c.req.method === "HEAD") return next();
     if (
       c.req.header("origin") !== origin ||
@@ -59,6 +60,11 @@ export function createApp(
       c.req.header("x-macroscan") !== "1"
     )
       return Promise.resolve(c.text("Unexpected request", 403));
+    if (
+      c.req.path !== "/api/lookup" &&
+      (c.req.header("x-macroscan-generation") ?? "0") !== ledger.generation
+    )
+      return Promise.resolve(c.json({ status: "restored" }, 412));
     return next();
   });
   app.get("/api/settings", (c) => c.json(ledger.settings()));
