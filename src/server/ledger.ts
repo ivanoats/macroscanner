@@ -192,6 +192,7 @@ function connect(path: string, release: () => void) {
     operation: () => T,
     mode: "read" | "write" = "write",
   ): T {
+    if (db.isTransaction) return operation();
     db.exec(mode === "read" ? "BEGIN" : "BEGIN IMMEDIATE");
     try {
       const result = operation();
@@ -231,6 +232,7 @@ function connect(path: string, release: () => void) {
     return row ? decode(row) : null;
   }
   return {
+    batch: (operation: () => void) => transaction(operation),
     generation: String(
       db.prepare("PRAGMA application_id").get()?.application_id,
     ),

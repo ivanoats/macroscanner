@@ -47,7 +47,10 @@ beforeEach(() => {
   readDay.mockImplementation((date: string) => {
     const selected = entries.filter((entry) => entry.date === date);
     return Promise.resolve(
-      Response.json({ date, entries: selected, totals: total(selected) }),
+      Response.json(
+        { date, entries: selected, totals: total(selected) },
+        { headers: { "X-MacroScan-Generation": "0" } },
+      ),
     );
   });
   recent.mockImplementation(() => Promise.resolve(Response.json(entries)));

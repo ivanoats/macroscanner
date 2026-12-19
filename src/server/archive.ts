@@ -93,12 +93,16 @@ function describe(rows: Rows) {
   };
 }
 
+export function snapshotConnection(db: DatabaseSync) {
+  const rows = readRows(db);
+  return { manifest: describe(rows), rows };
+}
+
 export function snapshotLedger(path: string) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     db.exec("PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=3000; BEGIN");
-    const rows = readRows(db);
-    return { manifest: describe(rows), rows };
+    return snapshotConnection(db);
   } finally {
     db.close();
   }
@@ -187,7 +191,7 @@ export function rebuild(
 ) {
   const ledger = openLedger(path);
   try {
-    replay(ledger, archive.rows);
+    ledger.batch(() => replay(ledger, archive.rows));
     for (const [date, { count, ...totals }] of Object.entries(
       archive.manifest.days,
     )) {

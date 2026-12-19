@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { backup, restore } from "./backup.ts";
 
 process.umask(0o077);
@@ -18,6 +19,8 @@ try {
     !extra.length &&
     (flag === undefined || flag === "--confirm")
   ) {
+    console.log("Restore source", resolve(source));
+    console.log("Ledger destination", resolve(ledger));
     const result = restore(ledger, source, flag === "--confirm");
     console.log("Verified record counts", result.counts);
     if (!result.restored)

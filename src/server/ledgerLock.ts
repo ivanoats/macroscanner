@@ -16,8 +16,19 @@ export function ledgerLock(path: string, exclusive = false) {
     return lock;
   } catch (cause) {
     lock.close();
-    throw new Error("Ledger in use. Stop the service before restoring.", {
-      cause,
-    });
+    if (!(
+      cause instanceof Error &&
+      "errcode" in cause &&
+      (cause.errcode === 5 || cause.errcode === 6)
+    ))
+      throw cause;
+    throw new Error(
+      exclusive
+        ? "Ledger in use. Stop the service before restoring."
+        : "Restore in progress. Try again after it finishes.",
+      {
+        cause,
+      },
+    );
   }
 }

@@ -14,7 +14,12 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { parseArchive, rebuild, snapshotLedger } from "./archive.ts";
+import {
+  parseArchive,
+  rebuild,
+  snapshotLedger,
+  snapshotConnection,
+} from "./archive.ts";
 import { ledgerLock } from "./ledgerLock.ts";
 
 function privateDirectory(path: string) {
@@ -26,6 +31,16 @@ function privateDirectory(path: string) {
     relative(parent, resolve(path)),
   );
   const dist = existsSync("dist") ? realpathSync("dist") : resolve("dist");
+  for (let ancestor = parent; ; ancestor = dirname(ancestor)) {
+    const resolved = realpathSync(ancestor);
+    if (
+      resolved === dist ||
+      resolved.startsWith(dist + sep) ||
+      ancestor === resolve("dist")
+    )
+      throw new Error("Keep ledger files outside dist");
+    if (ancestor === dirname(ancestor)) break;
+  }
   if (directory === dist || directory.startsWith(dist + sep))
     throw new Error("Keep ledger files outside dist");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -51,8 +66,10 @@ function stage(directory: string, prefix: string) {
   return { folder, file };
 }
 
-function saveBundle(source: string, directory: string) {
-  const archive = snapshotLedger(source);
+function saveBundle(
+  archive: ReturnType<typeof snapshotLedger>,
+  directory: string,
+) {
   const { folder, file } = stage(directory, ".building-");
   try {
     rebuild(file, archive);
@@ -85,7 +102,7 @@ export function backup(path: string, directory: string) {
   if (!existsSync(file)) throw new Error("Ledger does not exist");
   const lock = ledgerLock(file);
   try {
-    return saveBundle(file, privateDirectory(directory));
+    return saveBundle(snapshotLedger(file), privateDirectory(directory));
   } finally {
     lock?.close();
   }
@@ -121,20 +138,27 @@ export function restore(path: string, source: string, confirm = false) {
     const lock = ledgerLock(file, true);
     try {
       checkSidecars(file);
-      const previous = existsSync(file);
-      const rollback = previous
-        ? saveBundle(file, privateDirectory(join(dirname(file), "rollback")))
-        : null;
-      const db = new DatabaseSync(temporary);
+      const live = existsSync(file) ? new DatabaseSync(file) : null;
       try {
-        // A restored ledger must never reuse browser checkpoints or retries.
-        db.exec(`PRAGMA application_id=${randomInt(1, 0x80000000)}`);
+        live?.exec("PRAGMA trusted_schema=OFF; BEGIN EXCLUSIVE");
+        const rollback = live
+          ? saveBundle(
+              snapshotConnection(live),
+              privateDirectory(join(dirname(file), "rollback")),
+            )
+          : null;
+        const db = new DatabaseSync(temporary);
+        try {
+          db.exec(`PRAGMA application_id=${randomInt(1, 0x80000000)}`);
+        } finally {
+          db.close();
+        }
+        checkSidecars(file);
+        renameSync(temporary, file);
+        return { counts, restored: true, rollback };
       } finally {
-        db.close();
+        live?.close();
       }
-      checkSidecars(file);
-      renameSync(temporary, file);
-      return { counts, restored: true, rollback };
     } finally {
       lock?.close();
     }

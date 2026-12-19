@@ -298,3 +298,37 @@ it("captures committed WAL changes and excludes a transaction still in flight", 
     ledger.close();
   }
 });
+
+it("rejects an alias inside the served directory even when it points outside", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdirSync } = await import("node:fs");
+  populate();
+  mkdirSync(join(root, "dist"));
+  const alias = join(root, "dist", "archives");
+  symlinkSync(store, alias);
+  expect(() =>
+    execFileSync(
+      process.execPath,
+      [join(process.cwd(), "src/server/recovery.ts"), "backup"],
+      {
+        cwd: root,
+        env: { ...process.env, LEDGER_PATH: live, BACKUP_DIR: alias },
+        stdio: "pipe",
+      },
+    ),
+  ).toThrow(/outside dist/);
+});
+
+it("requires exclusive access even for clients without a guard lock", () => {
+  const source = join(populate().folder, "ledger.json");
+  const other = new DatabaseSync(live);
+  try {
+    other.exec("BEGIN IMMEDIATE");
+    expect(() => restore(live, source, true)).toThrow(/locked/);
+    other.exec("ROLLBACK");
+  } finally {
+    other.close();
+  }
+  writeFileSync(`${live}.guard.db`, "bad guard");
+  expect(() => backup(live, store)).toThrow(/not a database/);
+});

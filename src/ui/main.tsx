@@ -139,7 +139,7 @@ export function App() {
           </button>
         </section>
       )}
-      <div className="layout" inert={restored}>
+      <fieldset className="layout" disabled={restored}>
         <div>
           <h1>Food log</h1>
           <Ledger product={product} />
@@ -216,7 +216,7 @@ export function App() {
             )}
           </div>
         </aside>
-      </div>
+      </fieldset>
       <footer>
         Camera images stay on this device. Product lookups send barcode numbers
         to <a href="https://world.openfoodfacts.org/">Open Food Facts</a>.

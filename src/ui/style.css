@@ -116,7 +116,7 @@ label {
   font-size: var(--font-sizes-body-sm);
   margin-block: var(--spacing-2);
 }
-fieldset input:not([type="checkbox"]),
+fieldset:not(.layout) input:not([type="checkbox"]),
 select,
 textarea {
   display: block;
