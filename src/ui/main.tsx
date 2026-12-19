@@ -15,7 +15,7 @@ export function App() {
   const [eight, setEight] = useState("");
   const [restored, setRestored] = useState(false);
   const [active, setActive] = useState(false);
-  const lookupStatus = useRef<HTMLDivElement>(null);
+  const lookupStatus = useRef<HTMLOutputElement>(null);
   const [message, setMessage] = useState("");
   const [product, setProduct] = useState<Extract<
     Result,
@@ -292,16 +292,16 @@ export function App() {
             </div>
             <small>Search sends your words to Open Food Facts.</small>
           </form>
-          <div role="status" ref={lookupStatus} tabIndex={-1}>
+          <output ref={lookupStatus} tabIndex={-1}>
             {message}
-            {product && (
-              <article className={card()}>
-                <small>Open Food Facts · Unverified</small>
-                <h2>{product.name}</h2>
-                {product.brand} · {product.code}
-              </article>
-            )}
-          </div>
+          </output>
+          {product && (
+            <article className={card()}>
+              <small>Open Food Facts · Unverified</small>
+              <h2>{product.name}</h2>
+              {product.brand} · {product.code}
+            </article>
+          )}
           {matches.map(({ code, name, brand }) => (
             <button
               type="button"
