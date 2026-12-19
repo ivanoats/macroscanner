@@ -9,7 +9,7 @@ it("filters invalid and duplicate matches and caps provider requests", async () 
     Response.json({
       hits: [
         {
-          code: "0742753327019",
+          code: "742753327019",
           product_name: "Egg bites",
           brands: ["xx:Three Bridges"],
         },
@@ -44,7 +44,7 @@ it("filters invalid and duplicate matches and caps provider requests", async () 
     const result = await search("Three Bridges egg bites");
     expect(await result.json()).toEqual({
       items: [
-        { code: "0742753327019", name: "Egg bites", brand: "Three Bridges" },
+        { code: "742753327019", name: "Egg bites", brand: "Three Bridges" },
       ],
     });
     const url = new URL(String(request.mock.calls[0][0]));

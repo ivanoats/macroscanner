@@ -2,7 +2,7 @@ import type { Match } from "../adapters/search.ts";
 import { button, card, fieldInput } from "../../styled-system/recipes";
 import { Ledger } from "./Ledger.tsx";
 import { useRef, useState, useEffect } from "react";
-import { barcode, type Barcode } from "../domain/barcode.ts";
+import { barcode, catalogBarcode, type Barcode } from "../domain/barcode.ts";
 import type { Result } from "../adapters/off.ts";
 
 export function App() {
@@ -300,18 +300,7 @@ export function App() {
               type="button"
               key={code}
               className={`${button({ variant: "secondary" })} food-match`}
-              onClick={() =>
-                lookup(
-                  barcode(
-                    code,
-                    code.length === 8
-                      ? "EAN_8"
-                      : code.length === 12
-                        ? "UPC_A"
-                        : "EAN_13",
-                  ),
-                )
-              }
+              onClick={() => lookup(catalogBarcode(code))}
             >
               {name} · {brand && `${brand} · `}
               {code}

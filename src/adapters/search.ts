@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { barcode } from "../domain/barcode.ts";
+import { catalogBarcode } from "../domain/barcode.ts";
 
 export const searchSchema = z.strictObject({
   query: z
@@ -42,13 +42,10 @@ export async function searchFoods(query: string, request: typeof fetch) {
     const result = hit.safeParse(raw);
     if (!result.success) continue;
     const { code, product_name, brands } = result.data;
-    const parsed = barcode(
-      code,
-      code.length === 8 ? "EAN_8" : code.length === 12 ? "UPC_A" : "EAN_13",
-    );
-    if (!parsed) continue;
+    const parsed = catalogBarcode(code);
+    if (!parsed || items.has(parsed.gtin14)) continue;
     const brand = brands?.[0]?.replace(/^[a-z]{2}:/i, "") ?? "";
-    items.set(code.padStart(14, "0"), { code, name: product_name, brand });
+    items.set(parsed.gtin14, { code, name: product_name, brand });
   }
   return [...items.values()];
 }

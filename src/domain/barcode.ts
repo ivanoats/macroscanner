@@ -34,3 +34,9 @@ export function barcode(input: unknown, format: unknown) {
   return { raw, format: kind, gtin14: digits.padStart(14, "0"), candidates };
 }
 export type Barcode = NonNullable<ReturnType<typeof barcode>>;
+
+// Catalog codes use EAN-8 for eight digits. Scanner input retains its explicit format.
+export function catalogBarcode(code: string) {
+  if (code.length === 8) return barcode(code, "EAN_8");
+  return barcode(code, code.length === 12 ? "UPC_A" : "EAN_13");
+}
