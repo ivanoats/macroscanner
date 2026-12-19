@@ -15,7 +15,7 @@ No subscription, public endpoint, cloud database, application accounts, analytic
 ### Log a food
 
 1. Open Today. Show calories, protein, carbs and fat against optional editable targets. Show the selected date, pending count and last successful refresh. Offer Previous, Today and Next. Logging always uses the date shown.
-2. Choose Scan, Enter barcode, Manual food or a recent portion. Repeat a recent portion in one tap with Undo. Create a new entry ID each time. Repeat uses the previous snapshot. If the current product differs, offer to review it first.
+2. Choose Scan, Enter barcode, Search by name, Manual food or a recent portion. Repeat a recent portion in one tap with Undo. Create a new entry ID each time. Repeat uses the previous snapshot. If the current product differs, offer to review it first.
 3. For Scan, request the rear camera only after a tap. Use a playsinline video and self-hosted `zxing-wasm/reader`. Accept UPC-A, UPC-E, EAN-8 and EAN-13. Keep the decoder's format alongside the digits. Lock on the first valid result, stop every track and show visual feedback. Vibration is optional. Release the camera on cancel, error, navigation or backgrounding. Offer typed entry if permission fails.
 4. Show the matched name, brand, source, verification, nutrition basis and serving. Let the user correct the product or choose a different one before logging. Never log on scan alone.
 5. Default to one label serving, otherwise 100 g or 100 mL in the known basis. Offer numeric input, compatible units and 0.5×, 1×, 1.5× and 2× of the displayed reference portion. Keep that reference fixed across taps. Show the resulting amount and nutrients before saving.
@@ -173,6 +173,7 @@ Use `./data/macro-scan.db` on local disk. Enable foreign keys, use parameterized
 
 | Route | Contract |
 | --- | --- |
+| POST /api/search | Submit a food or brand name to Open Food Facts. Return up to ten distinct products with validated codes. Require selection before lookup. |
 | POST /api/lookup | Validate digits and format, resolve a product or return a typed outcome |
 | PUT /api/products/{id} | Create, correct or confirm a product and its aliases atomically |
 | GET /api/days/{date} | Return active entries, totals and a day revision |
@@ -230,7 +231,7 @@ Track the IDs and revisions successfully copied for each date on this device. A 
 1. Document supported Node.js and package manager versions. Provide `npm ci`, `npm run build`, `npm run migrate` and `npm start`. Configure a persistent service with launchd on macOS or systemd on Linux. Use the built assets in production.
 2. Configure the allowed HTTPS origin and restrict tailnet access to the owner's devices. With no application login, any client granted access can read and modify the ledger. Reject unexpected hosts and cross-origin writes. Require JSON and a custom request header for mutations. Disable permissive CORS.
 3. Check `tailscale serve status` before changing routes. For a custom name, follow [ADR 006](docs/adr/006-private-https.md) and preserve raw TCP forwarding to Caddy. For a new Serve-only installation, follow the [iPhone setup](README.md#verify-on-iphone). Keep Funnel disabled and run the [deployment checks](docs/README.md#deployment-checks).
-4. Keep the USDA key in server environment configuration. Redact keys, query strings and food log content from logs. Limit outbound lookups to known provider endpoints. Only product identifiers and required request metadata leave the host during lookup. Decode camera frames on the device. Bundle the WASM binary locally and serve it as `application/wasm`.
+4. Keep the USDA key in server environment configuration. Redact keys, query strings and food log content from logs. Limit outbound lookups to known provider endpoints. Only submitted search terms, selected product identifiers and required request metadata leave the host during search and lookup. Decode camera frames on the device. Bundle the WASM binary locally and serve it as `application/wasm`.
 
 ## Implementation and acceptance
 

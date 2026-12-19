@@ -39,6 +39,16 @@ multiplier or enter your own portion, review the preview and tap **Log item**.
 On a second device, open the same server and date and tap **Refresh**. **Copy
 day** fetches the latest entries before preparing a Markdown table.
 
+## Find a packaged food by name
+
+In **Find a product**, enter a food or brand such as “Three Bridges egg bites”
+and tap **Search**. Choose the matching variety, check the serving and
+nutrition facts against the package, then tap **Log item**.
+
+Only submitted search terms go to Open Food Facts for search. Selecting
+a match retrieves its label using the catalog code. You do not need a
+barcode in hand. For foods without a catalog match, use **Manual food**.
+
 ## Repeat a portion
 
 Choose a date and tap **Repeat** next to a recent food. This immediately logs
