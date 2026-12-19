@@ -125,7 +125,7 @@ function receiptInput<T>(schema: z.ZodType<T>, text: string): T {
 
 // Replay through the normal domain operations. A repeat can reference a
 // historical revision, so advance its source only as far as that receipt.
-function replay(ledger: ReturnType<typeof openLedger>, rows: Rows) {
+function replayEntries(ledger: ReturnType<typeof openLedger>, rows: Rows) {
   const edits = new Map(
     rows.edits.map((row) => [`${row.entry_id}/${row.revision}`, row]),
   );
@@ -162,6 +162,10 @@ function replay(ledger: ReturnType<typeof openLedger>, rows: Rows) {
     if ((revisions.get(row.entry_id) ?? 0) < row.revision)
       advance(row.entry_id, row.revision);
   }
+}
+
+function replay(ledger: ReturnType<typeof openLedger>, rows: Rows) {
+  replayEntries(ledger, rows);
   for (const row of rows.deletions) {
     if (!ledger.undo(receiptInput(undoSchema, row.request)))
       throw new Error("Invalid deletion");

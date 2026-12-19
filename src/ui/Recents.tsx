@@ -20,7 +20,7 @@ export function Recents({ day, disabled, repeat }: Readonly<Props>) {
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      const response = await ledgerFetch("/api/recent", {
+      const response = await ledgerFetch("recent", {
         cache: "no-store",
         signal: controller.signal,
       });

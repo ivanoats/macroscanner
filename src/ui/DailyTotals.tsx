@@ -23,7 +23,7 @@ type Draft = Record<keyof Targets, string>;
 async function readSettings(controller = new AbortController()) {
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await ledgerFetch("/api/settings", {
+    const response = await ledgerFetch("settings", {
       cache: "no-store",
       signal: controller.signal,
     });
@@ -112,7 +112,7 @@ function TargetEditor({
     setBusy(true);
     setError("");
     try {
-      const response = await ledgerFetch("/api/settings", {
+      const response = await ledgerFetch("settings", {
         method: "PUT",
         signal: AbortSignal.timeout(15000),
         headers: { "Content-Type": "application/json", "X-MacroScan": "1" },

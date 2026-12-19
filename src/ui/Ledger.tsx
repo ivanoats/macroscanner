@@ -32,10 +32,13 @@ function today() {
     .slice(0, 10);
 }
 async function getDay(date: string) {
-  const res = await ledgerFetch(`/api/days/${date}`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(15000),
-  });
+  const res = await ledgerFetch(
+    { day: date },
+    {
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    },
+  );
   if (!res.ok) throw Error();
   return (await res.json()) as Day;
 }

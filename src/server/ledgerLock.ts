@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 // Lock a stable sibling, never the inode that restore will replace. SQLite
 // releases the transaction on process exit, including a crashed launch agent.
 export function ledgerLock(path: string, exclusive = false) {
-  if (path === ":memory:") return;
+  if (path === ":memory:") return null;
   const file = existsSync(path) ? realpathSync(path) : path;
   const lock = new DatabaseSync(`${file}.guard.db`);
   try {
