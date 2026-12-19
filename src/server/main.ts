@@ -11,6 +11,7 @@ serve(
       origin,
       fetch,
       openLedger(process.env.LEDGER_PATH ?? "./data/macro-scan.db"),
+      process.env.USDA_API_KEY,
     ).fetch,
     hostname: "127.0.0.1",
     port,

@@ -63,6 +63,7 @@ export async function lookup(code: Barcode, request = fetch) {
     return { status: "unavailable" } as const;
   }
 }
-export type Result = Awaited<ReturnType<typeof lookup>>;
+type Lookup = Awaited<ReturnType<typeof lookup>>;
+export type Result = Lookup & { portions?: { label: string; grams: number }[] };
 
 export type Product = Extract<Result, { status: "found" }>;

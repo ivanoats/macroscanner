@@ -8,6 +8,8 @@ import type { Result } from "../adapters/off.ts";
 export function App() {
   const video = useRef<HTMLVideoElement>(null);
   const session = useRef<AbortController | null>(null);
+  const [generic, setGeneric] = useState(false);
+  const provider = generic ? "USDA FoodData Central" : "Open Food Facts";
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<Match[]>([]);
   const [searching, setSearching] = useState(false);
@@ -53,7 +55,7 @@ export function App() {
     setProduct(null);
     const controller = (session.current = new AbortController());
     setSearching(true);
-    setMessage("Searching Open Food Facts…");
+    setMessage(`Searching ${provider}…`);
     const timeout = setTimeout(() => {
       controller.abort();
       setSearching(false);
@@ -66,11 +68,20 @@ export function App() {
       const res = await fetch("/api/search", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-MacroScan": "1" },
-        body: JSON.stringify({ query: query.trim() }),
+        body: JSON.stringify({
+          query: query.trim(),
+          source: generic ? "usda" : "off",
+        }),
         signal: controller.signal,
       });
       const data = await res.json();
       if (controller.signal.aborted) return;
+      if (data?.status === "disabled") {
+        setMessage(
+          "USDA search is not configured on this server. Use Manual food or search packaged foods.",
+        );
+        return;
+      }
       if (res.status === 429) {
         setMessage("Please wait a minute before searching again.");
         return;
@@ -94,20 +105,30 @@ export function App() {
       if (!controller.signal.aborted) setSearching(false);
     }
   }
-  async function lookup(code: Barcode | null) {
+  async function lookup(code: Barcode | string | null) {
     cancel();
     setProduct(null);
     if (!code)
       return setMessage("Check the barcode length, format and check digit.");
-    setRaw(code.raw);
-    setEight(code.format);
-    setMessage("Looking up " + code.raw + "…");
+    if (typeof code !== "string") {
+      setRaw(code.raw);
+      setEight(code.format);
+    }
+    setMessage(
+      typeof code === "string"
+        ? "Loading USDA nutrition…"
+        : "Looking up " + code.raw + "…",
+    );
     const controller = (session.current = new AbortController());
     try {
       const response = await fetch("/api/lookup", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-MacroScan": "1" },
-        body: JSON.stringify({ raw: code.raw, format: code.format }),
+        body: JSON.stringify(
+          typeof code === "string"
+            ? { generic: code }
+            : { raw: code.raw, format: code.format },
+        ),
         signal: controller.signal,
       });
       const result: Result | null = await response.json().catch(() => null);
@@ -120,7 +141,9 @@ export function App() {
         )
       )
         return setMessage(
-          "Lookup unavailable. Check the barcode and try again.",
+          typeof code === "string"
+            ? "USDA lookup unavailable. Try again or use Manual food."
+            : "Lookup unavailable. Check the barcode and try again.",
         );
       if (result.status === "found") {
         setProduct(result);
@@ -268,7 +291,23 @@ export function App() {
               return search();
             }}
           >
-            <label htmlFor="food-query">Food or brand name</label>
+            <label>
+              Search in
+              <select
+                className={fieldInput()}
+                value={generic ? "usda" : "off"}
+                onChange={(e) => {
+                  cancel();
+                  setGeneric(e.target.value === "usda");
+                }}
+              >
+                <option value="off">Packaged foods · Open Food Facts</option>
+                <option value="usda">Generic foods · USDA</option>
+              </select>
+            </label>
+            <label htmlFor="food-query">
+              {generic ? "Generic food name" : "Food or brand name"}
+            </label>
             <div className="row">
               <input
                 id="food-query"
@@ -276,7 +315,11 @@ export function App() {
                 className={fieldInput()}
                 value={query}
                 maxLength={100}
-                placeholder="Three Bridges egg bites"
+                placeholder={
+                  generic
+                    ? "Bananas or scrambled eggs"
+                    : "Three Bridges egg bites"
+                }
                 onChange={(e) => {
                   cancel();
                   setQuery(e.target.value);
@@ -290,14 +333,19 @@ export function App() {
                 Search
               </button>
             </div>
-            <small>Search sends your words to Open Food Facts.</small>
+            <small>Search sends your words to {provider}.</small>
           </form>
           <output ref={lookupStatus} tabIndex={-1}>
             {message}
           </output>
           {product && (
             <article className={card()}>
-              <small>Open Food Facts · Unverified</small>
+              <small>
+                {product.code.startsWith("fdc:")
+                  ? "USDA FoodData Central"
+                  : "Open Food Facts"}{" "}
+                · Unverified
+              </small>
               <h2>{product.name}</h2>
               {product.brand} · {product.code}
             </article>
@@ -309,7 +357,9 @@ export function App() {
               className={`${button({ variant: "secondary" })} food-match`}
               onClick={() => {
                 lookupStatus.current?.focus();
-                return lookup(catalogBarcode(code));
+                return lookup(
+                  code.startsWith("fdc:") ? code : catalogBarcode(code),
+                );
               }}
             >
               {name} · {brand && `${brand} · `}
@@ -321,6 +371,9 @@ export function App() {
       <footer>
         Camera images stay on this device. Product lookups send barcode numbers
         to <a href="https://world.openfoodfacts.org/">Open Food Facts</a>.
+        Generic food data from{" "}
+        <a href="https://fdc.nal.usda.gov/">USDA FoodData Central</a> (public
+        domain).
       </footer>
     </>
   );

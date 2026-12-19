@@ -155,8 +155,9 @@ function replayEntries(ledger: ReturnType<typeof openLedger>, rows: Rows) {
       advance(input.repeatOf, input.sourceRevision);
       if (!ledger.repeat(input)) throw new Error("Invalid repeat");
     } else {
-      const matched =
-        JSON.parse(row.snapshot).snapshot.provenance.source === "openfoodfacts";
+      const matched = ["openfoodfacts", "usda"].includes(
+        JSON.parse(row.snapshot).snapshot.provenance.source,
+      );
       if (!ledger.save(receiptInput(writeSchema, row.request), matched))
         throw new Error("Invalid entry");
     }

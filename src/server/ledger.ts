@@ -182,6 +182,7 @@ function connect(path: string, release: () => void) {
     WITH ranked AS (
       SELECT snapshot,sequence,row_number() OVER (
         PARTITION BY coalesce(
+          CASE WHEN json_extract(snapshot,'$.snapshot.provenance.externalRef') LIKE 'fdc:%' THEN json_extract(snapshot,'$.snapshot.provenance.externalRef') END,
           substr('00000000000000' || json_extract(snapshot,'$.snapshot.provenance.externalRef'),-14),
           json_array(json_extract(snapshot,'$.snapshot.name'),json_extract(snapshot,'$.snapshot.facts.original'))
         ) ORDER BY sequence DESC
