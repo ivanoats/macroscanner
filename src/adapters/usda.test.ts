@@ -97,3 +97,73 @@ it("skips USDA without a key", async () => {
     ledger.close();
   }
 });
+
+it("keeps household units and modifiers when a description is missing", async () => {
+  const measureUnit = { name: "cup" };
+  const client = usdaClient("fixture", async () =>
+    Response.json({
+      ...data,
+      foodPortions: [
+        { amount: 1, measureUnit, modifier: "", gramWeight: 100 },
+        { amount: 1, measureUnit, modifier: "chopped", gramWeight: 90 },
+        {
+          amount: 1,
+          measureUnit: { name: "undetermined" },
+          modifier: "large",
+          gramWeight: 61,
+        },
+      ],
+    }),
+  );
+  expect(await client.lookup("fdc:172187")).toMatchObject({
+    portions: [
+      { label: "1 cup", grams: 100 },
+      { label: "1 cup chopped", grams: 90 },
+      { label: "1 large", grams: 61 },
+    ],
+  });
+});
+
+it.each([
+  [[2047], 110],
+  [[2047, 2048], 120],
+  [[2047, 2048, 1008], 0],
+] as const)("selects kcal from %j in priority order", async (ids, expected) => {
+  const foodNutrients = ids.map((id, index) => ({
+    nutrient: { id, unitName: "kcal" },
+    amount: [110, 120, 0][index],
+  }));
+  const client = usdaClient("fixture", async () =>
+    Response.json({ ...egg, dataType: "Foundation", foodNutrients }),
+  );
+  expect(await client.lookup("fdc:172187")).toMatchObject({
+    nutrition: { values: { kcal: expected } },
+  });
+});
+
+it("shares the local search limit across USDA and packaged foods", async () => {
+  const ledger = openLedger(":memory:");
+  const request = vi.fn(async () => Response.json({ foods: [egg] }));
+  const origin = "http://127.0.0.1:3001";
+  const app = createApp(origin, request, ledger, "fixture");
+  const search = (source: string) =>
+    app.request(`${origin}/api/search`, {
+      method: "POST",
+      headers: {
+        host: new URL(origin).host,
+        origin,
+        "content-type": "application/json",
+        "x-macroscan": "1",
+      },
+      body: JSON.stringify({ source, query: "eggs" }),
+    });
+  try {
+    for (let attempt = 0; attempt < 10; attempt++)
+      expect((await search("usda")).status).toBe(200);
+    for (const source of ["usda", "off"])
+      expect((await search(source)).status).toBe(429);
+    expect(request).toHaveBeenCalledTimes(10);
+  } finally {
+    ledger.close();
+  }
+});

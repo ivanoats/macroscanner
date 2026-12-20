@@ -139,20 +139,17 @@ export function createApp(
   app.post("/api/search", bodyLimit({ maxSize: 1024 }), async (c) => {
     const input = searchSchema.safeParse(await c.req.json().catch(() => null));
     if (!input.success) return c.json({ status: "invalid" }, 400);
-    if (input.data.source === "usda") {
-      if (!usda) return c.json({ status: "disabled" }, 503);
-      try {
-        return c.json({ items: await usda.search(input.data.query) });
-      } catch {
-        return c.json({ status: "unavailable" }, 503);
-      }
-    }
+    const search =
+      input.data.source === "usda"
+        ? usda?.search
+        : (query: string) => searchFoods(query, request);
+    if (!search) return c.json({ status: "disabled" }, 503);
     const now = Date.now();
     searches = searches.filter((time) => time > now - 60000);
     if (searches.length >= 10) return c.json({ status: "limited" }, 429);
     searches.push(now);
     try {
-      return c.json({ items: await searchFoods(input.data.query, request) });
+      return c.json({ items: await search(input.data.query) });
     } catch {
       return c.json({ status: "unavailable" }, 503);
     }

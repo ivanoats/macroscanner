@@ -16,6 +16,7 @@ const portion = z.object({
   gramWeight: z.number().positive().max(1e6),
   portionDescription: z.string().optional(),
   amount: z.number().positive().optional(),
+  measureUnit: z.object({ name: z.string() }).nullish(),
   modifier: z.string().optional(),
 });
 const details = food.extend({
@@ -28,10 +29,18 @@ function portions(rows: unknown[]) {
   for (const raw of rows) {
     const parsed = portion.safeParse(raw);
     if (!parsed.success) continue;
-    const { gramWeight, portionDescription, amount, modifier } = parsed.data;
+    const { gramWeight, portionDescription, amount, modifier, measureUnit } =
+      parsed.data;
+    const unit = measureUnit?.name.trim();
+    const description = [
+      unit?.toLowerCase() === "undetermined" ? "" : unit,
+      modifier?.trim(),
+    ]
+      .filter(Boolean)
+      .join(" ");
     const label =
       portionDescription?.trim() ||
-      (amount && modifier ? `${amount} ${modifier}` : "");
+      (amount && description ? `${amount} ${description}` : "");
     if (label && label.length <= 90 && !/not specified/i.test(label))
       options.push({ label, grams: gramWeight });
   }
@@ -120,7 +129,8 @@ export function usdaClient(key: string, request: typeof fetch) {
           return matches.length === 1 ? matches[0].amount : undefined;
         }
         const values = {
-          kcal: value(1008, "kcal"),
+          kcal:
+            value(1008, "kcal") ?? value(2048, "kcal") ?? value(2047, "kcal"),
           protein: value(1003),
           carbs: value(1005),
           fat: value(1004),
