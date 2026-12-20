@@ -291,20 +291,19 @@ export function App() {
               return search();
             }}
           >
-            <label>
-              <span>Search in</span>
-              <select
-                className={fieldInput()}
-                value={generic ? "usda" : "off"}
-                onChange={(e) => {
-                  cancel();
-                  setGeneric(e.target.value === "usda");
-                }}
-              >
-                <option value="off">Packaged foods · Open Food Facts</option>
-                <option value="usda">Generic foods · USDA</option>
-              </select>
-            </label>
+            <label htmlFor="food-source">Search in</label>
+            <select
+              id="food-source"
+              className={fieldInput()}
+              value={generic ? "usda" : "off"}
+              onChange={(e) => {
+                cancel();
+                setGeneric(e.target.value === "usda");
+              }}
+            >
+              <option value="off">Packaged foods · Open Food Facts</option>
+              <option value="usda">Generic foods · USDA</option>
+            </select>
             <label htmlFor="food-query">
               {generic ? "Generic food name" : "Food or brand name"}
             </label>
