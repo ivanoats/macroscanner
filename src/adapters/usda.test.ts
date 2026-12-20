@@ -100,20 +100,22 @@ it("skips USDA without a key", async () => {
 
 it("keeps household units and modifiers when a description is missing", async () => {
   const measureUnit = { name: "cup" };
-  const client = usdaClient("fixture", async () =>
-    Response.json({
-      ...data,
-      foodPortions: [
-        { amount: 1, measureUnit, modifier: "", gramWeight: 100 },
-        { amount: 1, measureUnit, modifier: "chopped", gramWeight: 90 },
-        {
-          amount: 1,
-          measureUnit: { name: "undetermined" },
-          modifier: "large",
-          gramWeight: 61,
-        },
-      ],
-    }),
+  const client = usdaClient("fixture", () =>
+    Promise.resolve(
+      Response.json({
+        ...data,
+        foodPortions: [
+          { amount: 1, measureUnit, modifier: "", gramWeight: 100 },
+          { amount: 1, measureUnit, modifier: "chopped", gramWeight: 90 },
+          {
+            amount: 1,
+            measureUnit: { name: "undetermined" },
+            modifier: "large",
+            gramWeight: 61,
+          },
+        ],
+      }),
+    ),
   );
   expect(await client.lookup("fdc:172187")).toMatchObject({
     portions: [
@@ -133,8 +135,10 @@ it.each([
     nutrient: { id, unitName: "kcal" },
     amount: [110, 120, 0][index],
   }));
-  const client = usdaClient("fixture", async () =>
-    Response.json({ ...egg, dataType: "Foundation", foodNutrients }),
+  const client = usdaClient("fixture", () =>
+    Promise.resolve(
+      Response.json({ ...egg, dataType: "Foundation", foodNutrients }),
+    ),
   );
   expect(await client.lookup("fdc:172187")).toMatchObject({
     nutrition: { values: { kcal: expected } },
@@ -143,7 +147,7 @@ it.each([
 
 it("shares the local search limit across USDA and packaged foods", async () => {
   const ledger = openLedger(":memory:");
-  const request = vi.fn(async () => Response.json({ foods: [egg] }));
+  const request = vi.fn(() => Promise.resolve(Response.json({ foods: [egg] })));
   const origin = "http://127.0.0.1:3001";
   const app = createApp(origin, request, ledger, "fixture");
   const search = (source: string) =>
