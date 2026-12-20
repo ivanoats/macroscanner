@@ -220,13 +220,14 @@ export function Ledger({ product }: { product?: Product | null }) {
     handledProduct.current = product;
     if (!editing || form === initial.current) loadProduct(product);
   }, [product, locked, editing, form]);
+  const baseGrams = imported?.portions
+    ? portionGrams
+    : (imported?.nutrition.suggestedAmount ?? 100);
   const referenceAmount =
     imported?.nutrition.reference === "per100" &&
     form.unit === initial.current.unit &&
     form.amount === initial.current.amount
-      ? imported.portions
-        ? portionGrams
-        : (imported.nutrition.suggestedAmount ?? 100)
+      ? baseGrams
       : undefined;
   const generic = imported?.code.startsWith("fdc:");
   const provider = generic ? "USDA FoodData Central" : "Open Food Facts";

@@ -4,7 +4,7 @@ import { openLedger } from "../src/server/ledger.ts";
 
 // Exercise the production parser and provenance checks without external I/O.
 const fixture: typeof fetch = (url) => {
-  const endpoint = new URL(String(url));
+  const endpoint = new URL(url instanceof Request ? url.url : url);
   if (endpoint.hostname === "api.nal.usda.gov") {
     const item = {
       fdcId: 2709224,
@@ -29,7 +29,7 @@ const fixture: typeof fetch = (url) => {
       }),
     );
   }
-  if (!String(url).includes("/5449000000996.json"))
+  if (!endpoint.pathname.includes("/5449000000996.json"))
     return Promise.resolve(Response.json({ status: 0 }));
   return Promise.resolve(
     Response.json({

@@ -80,7 +80,7 @@ it("skips USDA without a key", async () => {
       ["search", { source: "usda", query: "banana" }],
       ["lookup", { generic: "fdc:123" }],
     ] as const) {
-      const r = await app.request(`${origin}/api/${route}`, {
+      const response = await app.request(`${origin}/api/${route}`, {
         method: "POST",
         headers: {
           host: new URL(origin).host,
@@ -90,7 +90,7 @@ it("skips USDA without a key", async () => {
         },
         body: JSON.stringify(body),
       });
-      expect(await r.json()).toEqual({ status: "disabled" });
+      expect(await response.json()).toEqual({ status: "disabled" });
     }
     expect(request).not.toHaveBeenCalled();
   } finally {

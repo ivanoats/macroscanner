@@ -163,14 +163,13 @@ export function createApp(
       .catch(() => null);
     const code = barcode(body?.raw, body?.format);
     const generic = body?.generic;
-    if (typeof generic === "string" && !usda)
-      return c.json({ status: "disabled" }, 503);
-    const result =
-      typeof generic === "string" && usda
-        ? await usda.lookup(generic)
-        : code
-          ? await lookup(code, request)
-          : null;
+    let result;
+    if (typeof generic === "string") {
+      if (!usda) return c.json({ status: "disabled" }, 503);
+      result = await usda.lookup(generic);
+    } else if (code) {
+      result = await lookup(code, request);
+    }
     if (!result || result.status === "invalid")
       return c.json({ status: "invalid" }, 400);
     if (result.status === "found") {

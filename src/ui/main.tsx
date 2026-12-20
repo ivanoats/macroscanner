@@ -117,7 +117,7 @@ export function App() {
     setMessage(
       typeof code === "string"
         ? "Loading USDA nutrition…"
-        : "Looking up " + code.raw + "…",
+        : `Looking up ${code.raw}…`,
     );
     const controller = (session.current = new AbortController());
     try {
@@ -292,7 +292,7 @@ export function App() {
             }}
           >
             <label>
-              Search in
+              <span>Search in</span>
               <select
                 className={fieldInput()}
                 value={generic ? "usda" : "off"}
