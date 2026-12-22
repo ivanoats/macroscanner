@@ -333,11 +333,12 @@ it("requires exclusive access even for clients without a guard lock", () => {
   expect(() => backup(live, store)).toThrow(/not a database/);
 });
 
-it("restores USDA provenance and keeps manual corrections distinct", () => {
+it.each([undefined,"00041303001233"])("restores USDA provenance and keeps manual corrections distinct (GTIN %s)", (gtin14) => {
   const saved = {
     ...input,
     catalog: {
       code: "fdc:172187",
+      ...(gtin14 ? {gtin14}:{}),
       capturedAt: input.capturedAt,
       corrected: false,
       reference: "per100" as const,
@@ -367,6 +368,7 @@ it("restores USDA provenance and keeps manual corrections distinct", () => {
     expect(day.entries[0].snapshot.provenance).toMatchObject({
       source: "usda",
       externalRef: "fdc:172187",
+      ...(gtin14 ? {gtin14}:{}),
       verification: "unverified",
     });
     expect(markdown(day)).toContain("USDA FoodData Central, unverified");

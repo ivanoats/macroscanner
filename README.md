@@ -26,6 +26,13 @@ as your portion. If the serving is unknown, choose your own portion. Missing
 values stay blank. If units conflict or are unclear, choose the correct unit
 from the package before logging.
 
+With `USDA_API_KEY` set, the server tries USDA Branded Foods when Open Food
+Facts has no match, is unavailable or lacks a usable basis or any of the four
+required nutrient values. Both the search result and the detail record must
+match the normalized barcode. If several records match, compare their serving
+sizes and nutrients with your package and choose one. MacroScan keeps each
+record separate. You can still complete a partial label manually.
+
 A scan never saves food automatically. Choose **I checked the package label**
 only after comparing it. Editing nutrition values marks the entry as a manual
 correction and retains the source barcode. Adjusting the portion keeps the
@@ -62,10 +69,11 @@ The host needs a [FoodData Central API key](https://fdc.nal.usda.gov/api-guide/)
 Set `USDA_API_KEY` in the server process environment and restart the service.
 Keep the key out of Git and client builds. Without it, packaged search,
 barcode lookup and manual entry still work. Submitted generic searches and
-selected food IDs go to USDA. FoodData Central data are public domain (CC0).
+selected food IDs go to USDA. Branded fallback sends equivalent barcode
+forms and exact-match food IDs to USDA. FoodData Central data are public domain (CC0).
 
-Use this version or newer to restore backups containing USDA foods.
-Earlier recovery commands only recognize barcode-based catalog references.
+Use this version or newer to restore backups containing branded USDA foods.
+Their snapshots include the normalized barcode as well as the USDA food ID.
 
 ## Repeat a portion
 
@@ -166,7 +174,7 @@ client changes and restart after server changes.
 
 The browser downloads the bundled ZXing reader on first scan. Camera frames stay
 on the device. The server sends barcode candidates to
-[Open Food Facts](https://world.openfoodfacts.org/) for lookup. Product data
+[Open Food Facts](https://world.openfoodfacts.org/) for lookup and to USDA for optional branded fallback. Product data
 comes from Open Food Facts contributors under the
 [Open Database License](https://world.openfoodfacts.org/data).
 

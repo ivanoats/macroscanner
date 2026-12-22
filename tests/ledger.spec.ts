@@ -418,6 +418,7 @@ test("a restored ledger pauses the old tab and starts fresh copy history", async
   await page.getByText("Reload ledger").click();
   await page.getByText("Copy new entries").click();
   await expect(page.getByText(/Use Copy day first/)).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("food search offers choices and imports only the selected label", async ({
@@ -510,4 +511,37 @@ test("generic food selection uses household weights and preserves USDA credit", 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("a branded barcode requires a choice and keeps USDA attribution after confirmation", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const day = new Date(Date.UTC(2026, 10, 14 + testInfo.repeatEachIndex))
+    .toISOString()
+    .slice(0, 10);
+  await page.getByLabel("Ledger date").fill(day);
+  await page.getByLabel("Barcode number").fill("041303001233");
+  await page.getByText("Look up").click();
+  await expect(page.getByText(/Multiple records match/)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await expect(page.getByLabel("Food name", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /Herb crackers .*fdc:502/ }).click();
+  await expect(page.getByLabel("Food name", { exact: true })).toHaveValue(
+    "Herb crackers",
+  );
+  await expect(page.getByLabel("Serving size", { exact: true })).toHaveValue(
+    "30",
+  );
+  await page.getByLabel("I checked the package label").check();
+  await page.getByText("2×", { exact: true }).click();
+  await page.getByText("Log item").click();
+  const entry = page.locator(".entry");
+  await expect(entry).toContainText("USDA FoodData Central · Label confirmed");
+  await expect(entry).toContainText("60 g");
+  await expect(entry).toContainText("240 kcal");
 });

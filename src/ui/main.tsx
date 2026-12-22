@@ -3,7 +3,23 @@ import { button, card, fieldInput } from "../../styled-system/recipes";
 import { Ledger } from "./Ledger.tsx";
 import { useRef, useState, useEffect } from "react";
 import { barcode, catalogBarcode, type Barcode } from "../domain/barcode.ts";
-import type { Result } from "../adapters/off.ts";
+import type { Product, Result } from "../adapters/off.ts";
+
+function choiceLabel(product: Product) {
+  const { name, brand, gtin14, code, nutrition } = product;
+  const { amount, unit, values } = nutrition;
+  const basis = amount && unit ? `${amount} ${unit}` : "unconfirmed serving";
+  return [
+    name,
+    brand,
+    gtin14 ? "USDA" : "Open Food Facts",
+    code,
+    `${values.kcal ?? "?"} kcal per ${basis}`,
+    `Protein ${values.protein ?? "?"} g, carbs ${values.carbs ?? "?"} g, fat ${values.fat ?? "?"} g`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function App() {
   const video = useRef<HTMLVideoElement>(null);
@@ -11,6 +27,7 @@ export function App() {
   const [generic, setGeneric] = useState(false);
   const provider = generic ? "USDA FoodData Central" : "Open Food Facts";
   const [query, setQuery] = useState("");
+  const [choices, setChoices] = useState<Product[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [searching, setSearching] = useState(false);
   const [raw, setRaw] = useState("");
@@ -25,6 +42,7 @@ export function App() {
   > | null>(null);
   const length = raw.replace(/[ -]/g, "").length;
   function cancel() {
+    setChoices([]);
     setMatches([]);
     setSearching(false);
     session.current?.abort();
@@ -134,7 +152,20 @@ export function App() {
       const result: Result | null = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
       if (
+        response.ok &&
+        result?.status === "choices" &&
+        Array.isArray(result.items) &&
+        result.items.length > 1
+      ) {
+        setChoices(result.items);
+        setMessage(
+          "Multiple records match this barcode. Choose the one that matches your package.",
+        );
+        return;
+      }
+      if (
         !result ||
+        result.status === "choices" ||
         !response.ok ||
         !["found", "incomplete", "not_found", "unavailable"].includes(
           result.status,
@@ -346,9 +377,24 @@ export function App() {
                 · Unverified
               </small>
               <h2>{product.name}</h2>
-              {product.brand} · {product.code}
+              {[product.brand, product.code, product.gtin14]
+                .filter(Boolean)
+                .join(" · ")}
             </article>
           )}
+          {choices.map((choice) => (
+            <button
+              key={choice.code}
+              type="button"
+              className={`${button({ variant: "secondary" })} food-match`}
+              onClick={() => {
+                cancel();
+                setProduct(choice);
+              }}
+            >
+              {choiceLabel(choice)}
+            </button>
+          ))}
           {matches.map(({ code, name, brand }) => (
             <button
               type="button"
@@ -369,8 +415,8 @@ export function App() {
       </fieldset>
       <footer>
         Camera images stay on this device. Product lookups send barcode numbers
-        to <a href="https://world.openfoodfacts.org/">Open Food Facts</a>.
-        Generic food data from{" "}
+        to <a href="https://world.openfoodfacts.org/">Open Food Facts</a> and,
+        when needed and configured, USDA. Generic food data from{" "}
         <a href="https://fdc.nal.usda.gov/">USDA FoodData Central</a> (public
         domain).
       </footer>

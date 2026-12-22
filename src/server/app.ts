@@ -3,8 +3,9 @@ import { searchSchema, searchFoods } from "../adapters/search.ts";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
-import { barcode } from "../domain/barcode.ts";
-import { lookup, type Product } from "../adapters/off.ts";
+import { complete } from "../adapters/branded.ts";
+import { barcode, type Barcode } from "../domain/barcode.ts";
+import { lookup, type Product, type Result } from "../adapters/off.ts";
 
 import {
   daySchema,
@@ -36,6 +37,37 @@ export function createApp(
 ) {
   const app = new Hono();
   const usda = usdaKey?.trim() ? usdaClient(usdaKey.trim(), request) : null;
+  const pendingBarcodes = new Map<string, Promise<Result>>();
+  async function resolveBarcode(code: Barcode): Promise<Result> {
+    const primary = await lookup(code, request);
+    if (!usda || (primary.status === "found" && complete(primary)))
+      return primary;
+    const fallback = await usda.branded(code);
+    if (fallback.status === "choices") {
+      if (primary.status === "found" && !fallback.items.some(complete))
+        return { status: "choices", items: [primary, ...fallback.items] };
+      return fallback;
+    }
+    if (fallback.status === "found") {
+      if (primary.status === "found" && !complete(fallback))
+        return { status: "choices", items: [primary, fallback] };
+      return fallback;
+    }
+    if (primary.status === "found") return primary;
+    if (primary.status === "unavailable" || fallback.status === "unavailable")
+      return { status: "unavailable" };
+    if (primary.status === "incomplete") return primary;
+    return fallback;
+  }
+  function lookupBarcode(code: Barcode) {
+    const existing = pendingBarcodes.get(code.gtin14);
+    if (existing) return existing;
+    const work = resolveBarcode(code).finally(() =>
+      pendingBarcodes.delete(code.gtin14),
+    );
+    pendingBarcodes.set(code.gtin14, work);
+    return work;
+  }
   // Only attribute facts that this server actually returned. Bound memory
   // and fall back to manual attribution after eviction or a restart.
   const lookups = new Map<string, Product>();
@@ -125,6 +157,7 @@ export function createApp(
     const matchesCatalog =
       original !== undefined &&
       match?.name === label.name &&
+      match.gtin14 === catalog?.gtin14 &&
       original.reference === catalog?.reference &&
       original.unit === label.unit &&
       original.amount === label.amount &&
@@ -165,12 +198,18 @@ export function createApp(
       if (!usda) return c.json({ status: "disabled" }, 503);
       result = await usda.lookup(generic);
     } else if (code) {
-      result = await lookup(code, request);
+      result = await lookupBarcode(code);
     }
     if (!result || result.status === "invalid")
       return c.json({ status: "invalid" }, 400);
-    if (result.status === "found") {
-      lookups.set(`${result.code}:${result.capturedAt}`, result);
+    const products =
+      result.status === "found"
+        ? [result]
+        : result.status === "choices"
+          ? result.items
+          : [];
+    for (const product of products) {
+      lookups.set(`${product.code}:${product.capturedAt}`, product);
       const first = lookups.keys().next();
       if (lookups.size > 256 && !first.done) lookups.delete(first.value);
     }

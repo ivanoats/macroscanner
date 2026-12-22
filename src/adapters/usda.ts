@@ -1,3 +1,5 @@
+import type { Barcode } from "../domain/barcode.ts";
+import { brandedLookup } from "./branded.ts";
 import { z } from "zod";
 import type { Match } from "./search.ts";
 import type { Product } from "./off.ts";
@@ -47,6 +49,24 @@ function portions(rows: unknown[]) {
   return options.slice(0, 8);
 }
 
+function profile(rows: unknown[]) {
+  const nutrients = rows.flatMap((row) => {
+    const n = nutrient.safeParse(row);
+    return n.success ? [n.data] : [];
+  });
+  function value(id: number, unit = "g") {
+    const matches = nutrients.filter(
+      (n) => n.nutrient.id === id && n.nutrient.unitName.toLowerCase() === unit,
+    );
+    return matches.length === 1 ? matches[0].amount : undefined;
+  }
+  return {
+    kcal: value(1008, "kcal") ?? value(2048, "kcal") ?? value(2047, "kcal"),
+    protein: value(1003),
+    carbs: value(1005),
+    fat: value(1004),
+  };
+}
 export function usdaClient(key: string, request: typeof fetch) {
   let retryAt = 0;
   const pending = new Map<
@@ -92,6 +112,9 @@ export function usdaClient(key: string, request: typeof fetch) {
     return work;
   }
   return {
+    branded(code: Barcode) {
+      return brandedLookup(code, read, profile);
+    },
     async search(query: string) {
       const { raw } = await read(
         "foods/search",
@@ -121,25 +144,7 @@ export function usdaClient(key: string, request: typeof fetch) {
         const data = details.parse(raw);
         if (String(data.fdcId) !== code.slice(4))
           return { status: "unavailable" };
-        const nutrients = data.foodNutrients.flatMap((row) => {
-          const n = nutrient.safeParse(row);
-          return n.success ? [n.data] : [];
-        });
-        function value(id: number, unit = "g") {
-          const matches = nutrients.filter(
-            (n) =>
-              n.nutrient.id === id &&
-              n.nutrient.unitName.toLowerCase() === unit,
-          );
-          return matches.length === 1 ? matches[0].amount : undefined;
-        }
-        const values = {
-          kcal:
-            value(1008, "kcal") ?? value(2048, "kcal") ?? value(2047, "kcal"),
-          protein: value(1003),
-          carbs: value(1005),
-          fat: value(1004),
-        };
+        const values = profile(data.foodNutrients);
         if (Object.values(values).every((v) => v === undefined))
           return { status: "incomplete" };
         return {

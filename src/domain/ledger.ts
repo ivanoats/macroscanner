@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { catalogBarcode } from "./barcode.ts";
 
 // Skip Zod's dynamic-code probe before building schemas under the browser CSP.
 if (typeof window !== "undefined") z.config({ jitless: true });
@@ -93,9 +94,19 @@ export const writeSchema = z.strictObject({
     .strictObject({
       code: z.string().regex(/^(?:[0-9]{8}|[0-9]{12,13}|fdc:[1-9]\d{0,14})$/),
       capturedAt: z.iso.datetime(),
+      gtin14: z
+        .string()
+        .regex(/^\d{14}$/)
+        .optional(),
       corrected: z.boolean(),
       reference: z.enum(["serving", "per100"]),
     })
+    .refine(
+      ({ code, gtin14 }) =>
+        !gtin14 ||
+        (code.startsWith("fdc:") &&
+          catalogBarcode(gtin14.slice(1))?.gtin14 === gtin14),
+    )
     .optional(),
 });
 export const repeatSchema = writeSchema
@@ -176,6 +187,7 @@ export function createEntry(w: Write, matchesCatalog = false) {
         ...(w.catalog
           ? {
               externalRef: w.catalog.code,
+              ...(w.catalog.gtin14 ? { gtin14: w.catalog.gtin14 } : {}),
               lookupAt: w.catalog.capturedAt,
               reference: w.catalog.reference,
             }

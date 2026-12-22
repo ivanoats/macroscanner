@@ -153,7 +153,7 @@ Expand UPC-E to UPC-A before checking the expanded GTIN and padding. Left-pad va
 
 Check the device cache, then SQLite, then OFF, then USDA when configured and needed. Revalidate cached revisions against the host when online. A valid local hit needs no external request. Provide an explicit Refresh action. Coalesce simultaneous requests for the same key.
 
-Return a typed outcome of `found`, `not_found`, `incomplete`, `invalid` or `unavailable`. Preserve per-provider diagnostics without secrets. Timeouts, rate limits and server errors are retryable. Respect Retry-After and bound request duration. Report a definitive miss only when every queried provider reports a miss. Preserve partial fields for review without silently combining providers. Offer manual entry on every unsuccessful path.
+Return a typed outcome of `found`, `choices` for multiple records requiring selection, `not_found`, `incomplete`, `invalid` or `unavailable`. Preserve per-provider diagnostics without secrets. Timeouts, rate limits and server errors are retryable. Respect Retry-After and bound request duration. Report a definitive miss only when every queried provider reports a miss. Preserve partial fields for review without silently combining providers. Offer manual entry on every unsuccessful path.
 
 **Open Food Facts.** Request `GET https://world.openfoodfacts.org/api/v2/product/{code}.json` server-side with a descriptive application/version and contact User-Agent. Request code, product name, brands, serving text, quantity and units, nutrition basis, nutriments and modification time. Check HTTP status and payload. A 200 with `status: 0` is a miss. Require `status: 1`, matching identity and usable product data for a hit.
 
@@ -166,7 +166,7 @@ values blank and use USDA gram weights for selectable household measures.
 Store the FDC ID as `fdc:<id>` independently of barcode identity. Preserve
 attribution across corrections, edits, repeat, export and recovery.
 
-**USDA branded fallback.** With `USDA_API_KEY` configured, search `https://api.nal.usda.gov/fdc/v1/foods/search` for branded foods. Check multiple candidates for an exact normalized `gtinUpc` match. Fetch details by `fdcId` as needed. Require a known basis and matching units. Map nutrient IDs 1008, 1003, 1005 and 1004 to kcal, protein, carbs and fat respectively. Distinguish per-serving label values from normalized values. Save the FDC ID. Ask the user to resolve conflicting matches.
+**USDA branded fallback.** With `USDA_API_KEY` configured, search `https://api.nal.usda.gov/fdc/v1/foods/search` for branded foods. Check multiple candidates for an exact normalized `gtinUpc` match. Fetch details by `fdcId` as needed. Require a known basis and matching units. Map nutrient IDs 1008, 1003, 1005 and 1004 to kcal, protein, carbs and fat respectively. Distinguish per-serving label values from normalized values. Save the FDC ID and normalized GTIN separately. Ask the user to resolve conflicting matches.
 
 Keep provider-specific field names in `src/adapters/`. Include provider credits and applicable data license information in About and project documentation.
 

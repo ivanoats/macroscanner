@@ -229,8 +229,9 @@ export function Ledger({ product }: { product?: Product | null }) {
     (form.amount === initial.current.amount || portionGrams !== null)
       ? baseGrams
       : undefined;
-  const generic = imported?.code.startsWith("fdc:");
-  const provider = generic ? "USDA FoodData Central" : "Open Food Facts";
+  const usda = imported?.code.startsWith("fdc:");
+  const generic = usda && !imported?.gtin14;
+  const provider = usda ? "USDA FoodData Central" : "Open Food Facts";
   const corrected =
     imported &&
     (
@@ -318,6 +319,7 @@ export function Ledger({ product }: { product?: Product | null }) {
           ? {
               catalog: {
                 code: imported.code,
+                gtin14: imported.gtin14,
                 capturedAt: imported.capturedAt,
                 corrected: Boolean(corrected),
                 reference: imported.nutrition.reference,
