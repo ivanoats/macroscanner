@@ -493,6 +493,10 @@ test("generic food selection uses household weights and preserves USDA credit", 
     "97",
   );
   await page.getByRole("button", { name: "1 banana · 126 g" }).click();
+  await page.getByLabel("Serving size", { exact: true }).fill("50");
+  await page.getByText("2×", { exact: true }).click();
+  await expect(page.getByLabel("Quantity")).toHaveValue("252");
+  await page.getByLabel("Serving size", { exact: true }).fill("100");
   await page.getByText("2×", { exact: true }).click();
   await expect(page.getByLabel("Quantity")).toHaveValue("252");
   await page.getByText("Log item").click();

@@ -205,7 +205,7 @@ export function Ledger({ product }: { product?: Product | null }) {
     const draft = fromProduct(match);
     initial.current = draft;
     setForm(draft);
-    setPortionGrams(100);
+    setPortionGrams(undefined);
     setImported(match);
     setEditing(true);
     requestAnimationFrame(() => {
@@ -221,12 +221,12 @@ export function Ledger({ product }: { product?: Product | null }) {
     if (!editing || form === initial.current) loadProduct(product);
   }, [product, locked, editing, form]);
   const baseGrams = imported?.portions
-    ? portionGrams
+    ? (portionGrams ?? 100)
     : (imported?.nutrition.suggestedAmount ?? 100);
   const referenceAmount =
     imported?.nutrition.reference === "per100" &&
     form.unit === initial.current.unit &&
-    form.amount === initial.current.amount
+    (form.amount === initial.current.amount || portionGrams !== undefined)
       ? baseGrams
       : undefined;
   const generic = imported?.code.startsWith("fdc:");

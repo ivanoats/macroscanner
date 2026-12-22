@@ -49,7 +49,16 @@ it("uses generic datasets, preserves partial USDA values and coalesces concurren
       values: { protein: 9.99, carbs: 0, kcal: undefined, fat: undefined },
     },
   });
-  expect(request.mock.calls[0][0]).not.toContain("fixture");
+  const [url, options] = request.mock.calls[0];
+  expect(url).toBe("https://api.nal.usda.gov/fdc/v1/foods/search");
+  expect(options.method).toBe("POST");
+  expect(options.headers["Content-Type"]).toBe("application/json");
+  expect(JSON.parse(options.body)).toEqual({
+    query: "scrambled eggs",
+    dataType: ["Survey (FNDDS)", "SR Legacy", "Foundation"],
+    pageSize: 25,
+  });
+  expect(request.mock.calls[1][1].method).toBe("GET");
   expect(request.mock.calls[0][1].headers["X-Api-Key"]).toBe("fixture");
 });
 

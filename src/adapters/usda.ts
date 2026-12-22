@@ -53,10 +53,16 @@ export function usdaClient(key: string, request: typeof fetch) {
     string,
     Promise<{ raw: unknown; capturedAt: string }>
   >();
-  async function fetchData(path: string) {
+  async function fetchData(path: string, body?: string) {
     if (Date.now() < retryAt) throw new Error("Rate limited");
     const response = await request(`https://api.nal.usda.gov/fdc/v1/${path}`, {
-      headers: { "X-Api-Key": key },
+      method: body ? "POST" : "GET",
+      body,
+      headers: {
+        "X-Api-Key": key,
+        Accept: "application/json",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
       signal: AbortSignal.timeout(8000),
       redirect: "error",
     });
@@ -75,23 +81,22 @@ export function usdaClient(key: string, request: typeof fetch) {
     }
     return response.json();
   }
-  function read(path: string) {
-    const existing = pending.get(path);
+  function read(path: string, body?: string) {
+    const requestId = JSON.stringify([path, body]);
+    const existing = pending.get(requestId);
     if (existing) return existing;
-    const work = fetchData(path)
+    const work = fetchData(path, body)
       .then((raw) => ({ raw, capturedAt: new Date().toISOString() }))
-      .finally(() => pending.delete(path));
-    pending.set(path, work);
+      .finally(() => pending.delete(requestId));
+    pending.set(requestId, work);
     return work;
   }
   return {
     async search(query: string) {
-      const params = new URLSearchParams({
-        query,
-        dataType: types.join(","),
-        pageSize: "25",
-      });
-      const { raw } = await read(`foods/search?${params}`);
+      const { raw } = await read(
+        "foods/search",
+        JSON.stringify({ query, dataType: types, pageSize: 25 }),
+      );
       const { foods } = z.object({ foods: z.array(z.unknown()) }).parse(raw);
       const items = new Map<string, Match>();
       for (const row of foods) {
