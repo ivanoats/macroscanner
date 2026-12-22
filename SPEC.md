@@ -159,7 +159,14 @@ Return a typed outcome of `found`, `not_found`, `incomplete`, `invalid` or `unav
 
 Prefer `energy-kcal_100g`, including zero. Otherwise convert `energy_100g` from kJ. Map proteins, carbohydrates, fat and optional fiber from the corresponding normalized fields. Use as-sold values consistently. The suffix alone cannot establish mass versus volume. If ambiguous, ask the user to confirm the label basis. Use a measured serving quantity with a known unit first, then an unambiguous label such as "1 patty (82.7 g)". Preserve the text. Flag conflicting measurements. A 100-unit UI default is never a fabricated label serving.
 
-**USDA.** With `USDA_API_KEY` configured, search `https://api.nal.usda.gov/fdc/v1/foods/search` for branded foods. Check multiple candidates for an exact normalized `gtinUpc` match. Fetch details by `fdcId` as needed. Require a known basis and matching units. Map nutrient IDs 1008, 1003, 1005 and 1004 to kcal, protein, carbs and fat respectively. Distinguish per-serving label values from normalized values. Save the FDC ID. Ask the user to resolve conflicting matches.
+**USDA generic foods.** With `USDA_API_KEY` configured, let the user select
+Generic foods for a name search across Survey (FNDDS), SR Legacy and Foundation.
+Fetch details only after selection. Use kcal and grams per 100 g, keep missing
+values blank and use USDA gram weights for selectable household measures.
+Store the FDC ID as `fdc:<id>` independently of barcode identity. Preserve
+attribution across corrections, edits, repeat, export and recovery.
+
+**USDA branded fallback.** With `USDA_API_KEY` configured, search `https://api.nal.usda.gov/fdc/v1/foods/search` for branded foods. Check multiple candidates for an exact normalized `gtinUpc` match. Fetch details by `fdcId` as needed. Require a known basis and matching units. Map nutrient IDs 1008, 1003, 1005 and 1004 to kcal, protein, carbs and fat respectively. Distinguish per-serving label values from normalized values. Save the FDC ID. Ask the user to resolve conflicting matches.
 
 Keep provider-specific field names in `src/adapters/`. Include provider credits and applicable data license information in About and project documentation.
 
@@ -173,8 +180,8 @@ Use `./data/macro-scan.db` on local disk. Enable foreign keys, use parameterized
 
 | Route | Contract |
 | --- | --- |
-| POST /api/search | Submit a food or brand name to Open Food Facts. Return up to ten distinct products with validated codes. Require selection before lookup. |
-| POST /api/lookup | Validate digits and format, resolve a product or return a typed outcome |
+| POST /api/search | Search Open Food Facts by default or USDA generic foods with source usda. Require selection before lookup. |
+| POST /api/lookup | Validate barcode digits and format or a generic FDC reference. Return a typed lookup outcome |
 | PUT /api/products/{id} | Create, correct or confirm a product and its aliases atomically |
 | GET /api/days/{date} | Return active entries, totals and a day revision |
 | GET /api/recent | Return recent distinct foods and last portions |

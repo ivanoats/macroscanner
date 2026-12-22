@@ -49,6 +49,24 @@ Only submitted search terms go to Open Food Facts for search. Selecting
 a match retrieves its label using the catalog code. You do not need a
 barcode in hand. For foods without a catalog match, use **Manual food**.
 
+## Find generic foods without a barcode
+
+Choose **Generic foods · USDA** under **Search in**. Search for “bananas”
+or “scrambled eggs” and select the preparation that matches your meal.
+The form starts with values per 100 g. Enter the weight you ate or choose
+a USDA portion when available. A multiplier applies to the selected weight.
+Review the values and fill in any blanks before logging. Edits to the food
+name or nutrition values are recorded as manual corrections.
+
+The host needs a [FoodData Central API key](https://fdc.nal.usda.gov/api-guide/).
+Set `USDA_API_KEY` in the server process environment and restart the service.
+Keep the key out of Git and client builds. Without it, packaged search,
+barcode lookup and manual entry still work. Submitted generic searches and
+selected food IDs go to USDA. FoodData Central data are public domain (CC0).
+
+Use this version or newer to restore backups containing USDA foods.
+Earlier recovery commands only recognize barcode-based catalog references.
+
 ## Repeat a portion
 
 Choose a date and tap **Repeat** next to a recent food. This immediately logs

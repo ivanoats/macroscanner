@@ -154,6 +154,7 @@ export function Ledger({ product }: { product?: Product | null }) {
   const [offlineCopy, setOfflineCopy] = useState(false);
   const sequence = useRef(0);
   const saving = useRef(false);
+  const [portionGrams, setPortionGrams] = useState<number | null>(null);
   const [imported, setImported] = useState<Product | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [undoEdit, setUndoEdit] = useState<Edit | null>(null);
@@ -204,6 +205,7 @@ export function Ledger({ product }: { product?: Product | null }) {
     const draft = fromProduct(match);
     initial.current = draft;
     setForm(draft);
+    setPortionGrams(null);
     setImported(match);
     setEditing(true);
     requestAnimationFrame(() => {
@@ -218,12 +220,17 @@ export function Ledger({ product }: { product?: Product | null }) {
     handledProduct.current = product;
     if (!editing || form === initial.current) loadProduct(product);
   }, [product, locked, editing, form]);
+  const baseGrams = imported?.portions
+    ? (portionGrams ?? 100)
+    : (imported?.nutrition.suggestedAmount ?? 100);
   const referenceAmount =
     imported?.nutrition.reference === "per100" &&
     form.unit === initial.current.unit &&
-    form.amount === initial.current.amount
-      ? (imported.nutrition.suggestedAmount ?? 100)
+    (form.amount === initial.current.amount || portionGrams !== null)
+      ? baseGrams
       : undefined;
+  const generic = imported?.code.startsWith("fdc:");
+  const provider = generic ? "USDA FoodData Central" : "Open Food Facts";
   const corrected =
     imported &&
     (
@@ -555,8 +562,7 @@ export function Ledger({ product }: { product?: Product | null }) {
         )}
         {imported && (
           <p>
-            {corrected ? "Manual correction" : "Open Food Facts"} ·{" "}
-            {imported.code}
+            {corrected ? "Manual correction" : provider} · {imported.code}
             {imported.nutrition.label && (
               <> · Package serving {imported.nutrition.label}</>
             )}
@@ -576,7 +582,9 @@ export function Ledger({ product }: { product?: Product | null }) {
               ? `Catalog values per 100 ${form.unit === "ml" ? "mL" : "g"}. `
               : "Confirm whether the values are per 100 g or 100 mL. "
             : "Enter values for one label serving. "}
-          {imported && "Check the label and fill in any blanks."}
+          {generic
+            ? "Check the preparation and fill in any blanks."
+            : imported && "Check the label and fill in any blanks."}
         </p>
         <div className="pair">
           {numberField("kcal")}
@@ -584,14 +592,18 @@ export function Ledger({ product }: { product?: Product | null }) {
           {numberField("carbs")}
           {numberField("fat")}
         </div>
-        <label>
-          <input
-            type="checkbox"
-            checked={form.confirmed}
-            onChange={(e) => setForm({ ...form, confirmed: e.target.checked })}
-          />{" "}
-          I checked the package label
-        </label>
+        {!generic && (
+          <label>
+            <input
+              type="checkbox"
+              checked={form.confirmed}
+              onChange={(e) =>
+                setForm({ ...form, confirmed: e.target.checked })
+              }
+            />{" "}
+            I checked the package label
+          </label>
+        )}
         {renderPortion()}
       </fieldset>
     );
@@ -600,6 +612,23 @@ export function Ledger({ product }: { product?: Product | null }) {
     return (
       <>
         <h2>My portion</h2>
+        {form.unit === "g" && imported?.portions?.length ? (
+          <div className="entry-actions">
+            {imported.portions.map(({ label, grams }) => (
+              <button
+                type="button"
+                className={button({ variant: "secondary" })}
+                key={`${label}-${grams}`}
+                onClick={() => {
+                  setPortionGrams(grams);
+                  setForm({ ...form, quantity: String(grams), portion: "g" });
+                }}
+              >
+                {label} · {grams} g
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="pair">
           {numberField("quantity")}
           {renderPortionUnit()}

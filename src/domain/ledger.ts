@@ -91,7 +91,7 @@ export const writeSchema = z.strictObject({
   label: labelSchema,
   catalog: z
     .strictObject({
-      code: z.string().regex(/^(?:[0-9]{8}|[0-9]{12,13})$/),
+      code: z.string().regex(/^(?:[0-9]{8}|[0-9]{12,13}|fdc:[1-9]\d{0,14})$/),
       capturedAt: z.iso.datetime(),
       corrected: z.boolean(),
       reference: z.enum(["serving", "per100"]),
@@ -141,6 +141,9 @@ export function createEntry(w: Write, matchesCatalog = false) {
   const { id, date, capturedAt, timeZone, label: v } = w;
   const { resolved, per100, nutrients } = resolveServing(v);
   const measure = { amount: v.amount, unit: v.unit };
+  const provider = w.catalog?.code.startsWith("fdc:")
+    ? "usda"
+    : "openfoodfacts";
   const verification = v.confirmed ? "label_confirmed" : "unverified";
   return {
     id,
@@ -168,7 +171,7 @@ export function createEntry(w: Write, matchesCatalog = false) {
       provenance: {
         source:
           matchesCatalog && w.catalog && !w.catalog.corrected
-            ? "openfoodfacts"
+            ? provider
             : "manual",
         ...(w.catalog
           ? {
@@ -252,6 +255,9 @@ export function portionText({ resolved }: Pick<Entry, "resolved">) {
 }
 export function sourceName(entry: Entry) {
   const provenance = entry.snapshot.provenance;
+  if (provenance.source === "usda") return "USDA FoodData Central";
+  if (provenance.externalRef?.startsWith("fdc:"))
+    return "Manual (edited from USDA)";
   return provenance.source === "openfoodfacts"
     ? "Open Food Facts"
     : provenance.externalRef

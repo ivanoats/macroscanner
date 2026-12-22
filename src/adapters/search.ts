@@ -2,6 +2,7 @@ import { z } from "zod";
 import { catalogBarcode } from "../domain/barcode.ts";
 
 export const searchSchema = z.strictObject({
+  source: z.enum(["off", "usda"]).optional(),
   query: z
     .string()
     .trim()

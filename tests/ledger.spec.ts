@@ -479,3 +479,35 @@ test("food search offers choices and imports only the selected label", async ({
     ),
   ).toBe(true);
 });
+
+test("generic food selection uses household weights and preserves USDA credit", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-11-09");
+  await page.getByRole("combobox", { name: "Search in" }).selectOption("usda");
+  await page.getByLabel("Generic food name").fill("bananas");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("button", { name: /Banana, raw/ }).click();
+  await expect(page.getByLabel("Calories (kcal)", { exact: true })).toHaveValue(
+    "97",
+  );
+  await page.getByRole("button", { name: "1 banana · 126 g" }).click();
+  await page.getByLabel("Serving size", { exact: true }).fill("50");
+  await page.getByText("2×", { exact: true }).click();
+  await expect(page.getByLabel("Quantity")).toHaveValue("252");
+  await page.getByLabel("Serving size", { exact: true }).fill("100");
+  await page.getByText("2×", { exact: true }).click();
+  await expect(page.getByLabel("Quantity")).toHaveValue("252");
+  await page.getByText("Log item").click();
+  const entry = page.locator(".entry");
+  await expect(entry).toContainText("244 kcal");
+  await expect(entry).toContainText("USDA FoodData Central");
+  await page.getByRole("button", { name: /Repeat Banana, raw/ }).click();
+  await expect(entry).toHaveCount(2);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

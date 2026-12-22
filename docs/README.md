@@ -7,8 +7,7 @@ behind the current boundaries.
 
 ## C4 level 1. System context
 
-The owner identifies a package, reads its label and logs a portion. A lookup
-sends a barcode to Open Food Facts. A manual entry needs no external lookup.
+The owner identifies a package, reads its label and logs a portion. Packaged search sends a name or barcode to Open Food Facts. Generic search sends a name and selected food ID to USDA when configured. A manual entry needs no external lookup.
 The owner controls where a copied table goes.
 
 ```mermaid
@@ -25,9 +24,11 @@ C4Context
   System(app, "MacroScan", "Identifies packages and records portions")
   System_Ext(network, "Tailscale", "Private access and split DNS")
   System_Ext(off, "Open Food Facts", "Public product catalog")
+  System_Ext(usda, "USDA FoodData Central", "Optional generic food data")
   Rel(owner, app, "Logs food")
   Rel(owner, chat, "Pastes")
-  Rel(app, off, "Looks up code")
+  Rel(app, off, "Looks up products")
+  Rel(app, usda, "Looks up generic foods")
   Rel(app, network, "VPN")
   UpdateLayoutConfig($c4ShapeInRow="2")
 ```
@@ -56,6 +57,7 @@ C4Container
   ContainerDb(bundle, "Private backup", "SQLite and JSON", "Verified snapshots")
   Container(server, "App server", "Node.js and Hono", "Assets and API")
   System_Ext(off, "Open Food Facts", "Product and nutrients")
+  System_Ext(usda, "USDA FoodData Central", "Optional generic food data")
   Rel(web, serve, "HTTPS")
   Rel(serve, proxy, "Raw TCP")
   Rel(proxy, server, "Loopback HTTP")
@@ -63,6 +65,7 @@ C4Container
   Rel(recovery, db, "Snapshot or replace")
   Rel(recovery, bundle, "Write or verify")
   Rel(server, off, "HTTPS")
+  Rel(server, usda, "HTTPS with server key")
   UpdateLayoutConfig($c4ShapeInRow="2")
 ```
 

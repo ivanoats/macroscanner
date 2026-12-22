@@ -1,3 +1,4 @@
+import { usdaClient } from "../adapters/usda.ts";
 import { searchSchema, searchFoods } from "../adapters/search.ts";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -31,8 +32,10 @@ export function createApp(
   origin: string,
   request: typeof fetch,
   ledger: ReturnType<typeof openLedger>,
+  usdaKey?: string,
 ) {
   const app = new Hono();
+  const usda = usdaKey?.trim() ? usdaClient(usdaKey.trim(), request) : null;
   // Only attribute facts that this server actually returned. Bound memory
   // and fall back to manual attribution after eviction or a restart.
   const lookups = new Map<string, Product>();
@@ -136,23 +139,36 @@ export function createApp(
   app.post("/api/search", bodyLimit({ maxSize: 1024 }), async (c) => {
     const input = searchSchema.safeParse(await c.req.json().catch(() => null));
     if (!input.success) return c.json({ status: "invalid" }, 400);
+    const search =
+      input.data.source === "usda"
+        ? usda?.search
+        : (query: string) => searchFoods(query, request);
+    if (!search) return c.json({ status: "disabled" }, 503);
     const now = Date.now();
     searches = searches.filter((time) => time > now - 60000);
     if (searches.length >= 10) return c.json({ status: "limited" }, 429);
     searches.push(now);
     try {
-      return c.json({ items: await searchFoods(input.data.query, request) });
+      return c.json({ items: await search(input.data.query) });
     } catch {
       return c.json({ status: "unavailable" }, 503);
     }
   });
   app.post("/api/lookup", bodyLimit({ maxSize: 1024 }), async (c) => {
     const body = await c.req
-      .json<{ raw?: unknown; format?: unknown }>()
+      .json<{ generic?: unknown; raw?: unknown; format?: unknown }>()
       .catch(() => null);
     const code = barcode(body?.raw, body?.format);
-    if (!code) return c.json({ status: "invalid" }, 400);
-    const result = await lookup(code, request);
+    const generic = body?.generic;
+    let result;
+    if (typeof generic === "string") {
+      if (!usda) return c.json({ status: "disabled" }, 503);
+      result = await usda.lookup(generic);
+    } else if (code) {
+      result = await lookup(code, request);
+    }
+    if (!result || result.status === "invalid")
+      return c.json({ status: "invalid" }, 400);
     if (result.status === "found") {
       lookups.set(`${result.code}:${result.capturedAt}`, result);
       const first = lookups.keys().next();
