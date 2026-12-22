@@ -180,3 +180,15 @@ it("shares the local search limit across USDA and packaged foods", async () => {
     ledger.close();
   }
 });
+
+it("reports incomplete nutrition when the only energy value is in kJ", async () => {
+  const request = vi.fn().mockResolvedValueOnce(
+    Response.json({
+      ...egg,
+      foodNutrients: [{ nutrient: { id: 1008, unitName: "kJ" }, amount: 624 }],
+    }),
+  );
+  expect(await usdaClient("fixture", request).lookup("fdc:172187")).toEqual({
+    status: "incomplete",
+  });
+});

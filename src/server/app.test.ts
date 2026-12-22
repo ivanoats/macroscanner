@@ -191,3 +191,33 @@ it("sends CSP and hardening headers on API, static and rejected responses", asyn
   }
   expect(responses[2].status).toBe(403);
 });
+
+it("routes a generic food identifier to USDA and returns nutrition per 100 grams", async () => {
+  const request = vi.fn().mockResolvedValueOnce(
+    Response.json({
+      fdcId: 172187,
+      description: "Scrambled eggs",
+      dataType: "SR Legacy",
+      foodNutrients: [
+        { nutrient: { id: 1008, unitName: "kcal" }, amount: 149 },
+      ],
+    }),
+  );
+  const app = createApp(origin, request, ledger, "fixture");
+  const response = await app.request(`${origin}/api/lookup`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ generic: "fdc:172187" }),
+  });
+  expect(response.status).toBe(200);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toBe(
+    "https://api.nal.usda.gov/fdc/v1/food/172187",
+  );
+  expect(await response.json()).toMatchObject({
+    status: "found",
+    code: "fdc:172187",
+    name: "Scrambled eggs",
+    nutrition: { amount: 100, unit: "g", values: { kcal: 149 } },
+  });
+});

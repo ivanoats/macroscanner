@@ -14,6 +14,7 @@ import {
 
 vi.mock("../adapters/scanner.ts", () => ({ scan: vi.fn() }));
 const lookup = vi.fn();
+const searchFoods = vi.fn();
 const save = vi.fn();
 const remove = vi.fn();
 const recent = vi.fn();
@@ -96,7 +97,8 @@ beforeEach(() => {
   );
   vi.stubGlobal("fetch", (url: string, opts?: RequestInit) => {
     if (url === "/api/settings") return settingsRequest(opts);
-    if (url === "/api/lookup") return lookup();
+    if (url === "/api/search") return searchFoods(opts?.body);
+    if (url === "/api/lookup") return lookup(opts?.body);
     if (url === "/api/recent") return recent();
     if (opts?.method === "DELETE") return remove(opts.body);
     if (opts?.method === "PUT") return save(opts.body);
@@ -662,3 +664,85 @@ it("advances copy history only after confirmation and never for a partial day", 
   click("Copy new entries");
   await screen.findByText(/Use Copy day first/);
 });
+
+function searchBananas() {
+  change("Search in", "usda");
+  change("Generic food name", " bananas ");
+  click("Search");
+}
+
+it("looks up a USDA match and keeps the selected weight when doubling a portion", async () => {
+  const match = {
+    code: "fdc:2709224",
+    name: "Banana, raw",
+    brand: "Survey (FNDDS)",
+  };
+  searchFoods.mockResolvedValueOnce(Response.json({ items: [match] }));
+  lookup.mockResolvedValueOnce(
+    Response.json({
+      status: "found",
+      ...match,
+      capturedAt: item.capturedAt,
+      portions: [{ label: "1 banana", grams: 126 }],
+      nutrition: {
+        amount: 100,
+        unit: "g",
+        reference: "per100",
+        values: { kcal: 97, protein: 0.74, carbs: 22.7, fat: 0.28 },
+      },
+    }),
+  );
+  searchBananas();
+  expect(screen.getByText("Searching USDA FoodData Central…")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /Banana, raw/ }));
+  expect(JSON.parse(searchFoods.mock.calls[0][0])).toEqual({
+    query: "bananas",
+    source: "usda",
+  });
+  expect(JSON.parse(lookup.mock.calls[0][0])).toEqual({ generic: match.code });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "1 banana · 126 g" }),
+  );
+  const quantity = screen.getByLabelText<HTMLInputElement>("Quantity");
+  expect(quantity.value).toBe("126");
+  change("Serving size", "50");
+  click("2×");
+  expect(quantity.value).toBe("252");
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("offers a packaged food search when USDA is disabled", async () => {
+  searchFoods
+    .mockResolvedValueOnce(
+      Response.json({ status: "disabled" }, { status: 503 }),
+    )
+    .mockResolvedValueOnce(Response.json({ items: [] }));
+  searchBananas();
+  await screen.findByText(/USDA search is not configured/);
+  change("Search in", "off");
+  click("Search");
+  await screen.findByText(/No matches/);
+  expect(JSON.parse(searchFoods.mock.calls[1][0])).toEqual({
+    query: "bananas",
+    source: "off",
+  });
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it.each([
+  [400, /Try a simpler food or brand name/],
+  [429, /Please wait a minute/],
+  [503, /Search unavailable/],
+] as const)(
+  "keeps USDA search retryable after HTTP %i",
+  async (status, message) => {
+    searchFoods.mockResolvedValueOnce(Response.json({}, { status }));
+    searchBananas();
+    await screen.findByText(message);
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Search" })
+        .disabled,
+    ).toBe(false);
+    expect(lookup).not.toHaveBeenCalled();
+  },
+);
