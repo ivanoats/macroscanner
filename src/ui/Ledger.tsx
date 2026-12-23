@@ -479,6 +479,21 @@ export function Ledger({
     }
     return false;
   }
+  async function updateSavedLabel(write: EntryMutation, response: Response) {
+    if ("label" in write && write.catalog?.revision !== undefined) {
+      const result = await response.json().catch(() => null);
+      if (result?.product) {
+        await rememberProduct(result.product).catch(() =>
+          console.warn("Label cache unavailable"),
+        );
+        if (onProductSaved && imported && product === imported) {
+          // Keep the saved revision for reuse without reopening the form.
+          handledProduct.current = result.product;
+          onProductSaved(imported, result.product);
+        }
+      }
+    }
+  }
   async function finishResponse(write: EntryMutation, response: Response) {
     if ("quantity" in write && (response.ok || response.status === 409)) {
       await finishUndo(response);
@@ -505,17 +520,7 @@ export function Ledger({
       return;
     }
     if (!response.ok) throw Error();
-    if ("label" in write && write.catalog?.revision !== undefined) {
-      const result = await response.json().catch(() => null);
-      if (result?.product) {
-        rememberProduct(result.product);
-        if (onProductSaved && imported && product === imported) {
-          // Keep the saved revision for reuse without reopening the form.
-          handledProduct.current = result.product;
-          onProductSaved(imported, result.product);
-        }
-      }
-    }
+    await updateSavedLabel(write, response);
     setPending(null);
     setEditing(false);
     setForm(blank);
@@ -546,7 +551,8 @@ export function Ledger({
       const queued = await stageAddition(write, source);
       if (queued === null) return;
       staged = queued;
-      if (staged && (navigator.onLine === false || !canSync())) throw Error();
+      if (staged && (navigator.onLine === false || !canSync()))
+        throw new Error("Waiting for connection");
       if (staged && !(await transition(write.key, "send"))) {
         setPending(null);
         await reload();

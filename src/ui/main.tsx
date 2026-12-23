@@ -173,7 +173,9 @@ export function App() {
     }
     if (result.status === "found") {
       setProduct(result);
-      rememberProduct(result);
+      rememberProduct(result).catch(() =>
+        console.warn("Label cache unavailable"),
+      );
       setMessage("");
     } else {
       if (
@@ -216,11 +218,13 @@ export function App() {
     // Allow for both providers, but not when this device already has a label.
     let timeout = setTimeout(expire, 20000);
     if (!refresh)
-      local.then((saved) => {
-        if (!saved) return;
-        clearTimeout(timeout);
-        timeout = setTimeout(expire, 5000);
-      });
+      local
+        .then((saved) => {
+          if (!saved) return;
+          clearTimeout(timeout);
+          timeout = setTimeout(expire, 5000);
+        })
+        .catch(() => console.warn("Device lookup unavailable"));
     try {
       const response = await ledgerFetch("lookup", {
         method: "POST",

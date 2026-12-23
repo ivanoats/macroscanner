@@ -29,7 +29,8 @@ export function Recents({ day, disabled, repeat }: Readonly<Props>) {
       const recent: Entry[] = await response.json();
       if (!Array.isArray(recent)) throw new Error("Invalid recents");
       if (!controller.signal.aborted) {
-        storeView("recent", recent);
+        await storeView("recent", recent);
+        if (controller.signal.aborted) return;
         setItems(recent);
         setFailed(false);
       }
