@@ -19,11 +19,12 @@ The command prints a new private folder under `BACKUP_DIR` (default
 `./backups`). It takes one consistent SQLite read while the app can run.
 It rebuilds the rows in logging order and verifies snapshots, mutation
 receipts, deletion markers, revisions, settings, counts and unrounded daily
-totals. Schema 4 stores barcode references and provenance inside snapshots.
-There is no separate product mapping table yet.
+totals. Schema 5 includes the full product revision history keyed by normalized
+GTIN or generic USDA ID. Recovery validates product identities and revision
+sequences before replacing the live database.
 
 Keep the entire folder together. It contains a standalone `ledger.db` with
-its `manifest.json` and a self-contained `ledger.json` in MacroScan format 1.
+its `manifest.json` and a self-contained `ledger.json` in MacroScan format 2.
 The manifest records the schema version, counts, daily totals and a SHA-256
 digest of the ordered rows. These checks detect damage. Only restore from a
 trusted source, since anyone who can replace the archive can recompute its
@@ -90,6 +91,7 @@ npm run restore -- "$bundle/ledger.db"
    repeat the confirmed restore with that bundle. Writes made since the
    selected snapshot will no longer appear in the active database.
 
-These commands support MacroScan schema 4 recovery bundles. Historical
+These commands also read format 1 / schema 4 bundles and start with an empty
+product cache. Use the current recovery tools for schema 5. Historical
 migration copies lack a manifest. Keep those originals intact and upgrade
 a separate working copy before creating a recovery bundle.

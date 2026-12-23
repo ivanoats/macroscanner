@@ -1,3 +1,5 @@
+import { productTable, products } from "./products.ts";
+import type { Product } from "../adapters/off.ts";
 import { ledgerLock } from "./ledgerLock.ts";
 import { DatabaseSync } from "node:sqlite";
 import { closeSync, mkdirSync, openSync, unlinkSync } from "node:fs";
@@ -36,14 +38,14 @@ function backupLedger(path: string, version: number) {
 }
 
 function migrate(db: DatabaseSync, path: string) {
-  if (db.prepare("PRAGMA user_version").get()?.user_version === 4) return;
+  if (db.prepare("PRAGMA user_version").get()?.user_version === 5) return;
   db.exec("BEGIN IMMEDIATE");
   const version = db.prepare("PRAGMA user_version").get()?.user_version;
-  if (version === 4) {
+  if (version === 5) {
     db.exec("ROLLBACK");
     return;
   }
-  if (version !== 0 && version !== 1 && version !== 2 && version !== 3)
+  if (typeof version !== "number" || ![0, 1, 2, 3, 4].includes(version))
     throw new Error("Unsupported ledger version");
   if (version > 0 && path !== ":memory:") backupLedger(path, version);
   if (version === 0)
@@ -81,13 +83,16 @@ function migrate(db: DatabaseSync, path: string) {
       );
     `);
   // Each settings revision also serves as the immutable retry receipt.
-  db.exec(`
+  if (version < 4)
+    db.exec(`
     CREATE TABLE settings (
       revision INTEGER PRIMARY KEY,
       mutation_key TEXT UNIQUE NOT NULL,
       targets TEXT NOT NULL
     ) STRICT;
-    PRAGMA user_version=4;
+    `);
+  db.exec(`${productTable}
+    PRAGMA user_version=5;
     COMMIT;`);
 }
 
@@ -137,6 +142,7 @@ function connect(path: string, release: () => void) {
     db.close();
     throw error;
   }
+  const cache = products(db);
   const latestSettings = db.prepare(
     "SELECT revision, targets FROM settings ORDER BY revision DESC LIMIT 1",
   );
@@ -205,7 +211,11 @@ function connect(path: string, release: () => void) {
       throw error;
     }
   }
-  function add(input: Write | Repeat, make: () => Entry | null): Entry | null {
+  function add(
+    input: Write | Repeat,
+    make: () => Entry | null,
+    afterInsert?: () => void,
+  ): Entry | null {
     return transaction(() => {
       const request = JSON.stringify(input);
       const existing = receipt(input.key);
@@ -216,15 +226,16 @@ function connect(path: string, release: () => void) {
       if (removed.get(input.key) || settingsReceipt.get(input.key)) return null;
       const entry = make();
       if (!entry) return null;
-      return insert.run(
+      const inserted = insert.run(
         input.id,
         input.date,
         JSON.stringify(entry),
         input.key,
         request,
-      ).changes
-        ? entry
-        : null;
+      ).changes;
+      if (!inserted) return null;
+      afterInsert?.();
+      return entry;
     });
   }
   const decode = (row: Record<string, unknown>) =>
@@ -287,8 +298,19 @@ function connect(path: string, release: () => void) {
       };
     },
     recent: () => recents.all().map(decode),
-    save(input: Write, matchesCatalog = false) {
-      return add(input, () => createEntry(input, matchesCatalog));
+    cache,
+    save(
+      input: Write,
+      matchesCatalog = false,
+      update?: { match?: Product; unchanged: boolean },
+    ) {
+      return add(
+        input,
+        () => createEntry(input, matchesCatalog),
+        () => {
+          if (update) cache.log(input, update.match, update.unchanged);
+        },
+      );
     },
     repeat(input: Repeat) {
       return add(input, () => {

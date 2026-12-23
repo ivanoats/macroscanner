@@ -170,6 +170,16 @@ attribution across corrections, edits, repeat, export and recovery.
 
 Keep provider-specific field names in `src/adapters/`. Include provider credits and applicable data license information in About and project documentation.
 
+### Product cache
+
+The current implementation uses canonical GTINs for packages and FDC IDs
+for generic foods. A complete first match creates revision 1. A selected
+candidate, correction, confirmation or new manual barcode label is committed
+alongside the entry using its expected product revision. Revision zero means
+no saved match. Stale writes return HTTP 409 without adding an entry. A
+refresh never changes a saved product on its own. Prior entries retain their
+own snapshots. The standalone product editing route remains planned.
+
 ## Runtime and persistence
 
 Build the mobile-first React client with Vite and TypeScript. Run one persistent Node.js process with Hono, serving `dist/` and `/api/` on `127.0.0.1:3001`. Keep SQLite and provider credentials outside the web root. Use `src/ui/` for views, `src/storage/` for IndexedDB, `src/server/` for HTTP and SQLite, and shared pure domain functions on both sides.
@@ -181,8 +191,8 @@ Use `./data/macro-scan.db` on local disk. Enable foreign keys, use parameterized
 | Route | Contract |
 | --- | --- |
 | POST /api/search | Search Open Food Facts by default or USDA generic foods with source usda. Require selection before lookup. |
-| POST /api/lookup | Validate barcode digits and format or a generic FDC reference. Return a typed lookup outcome |
-| PUT /api/products/{id} | Create, correct or confirm a product and its aliases atomically |
+| POST /api/lookup | Validate a barcode or generic FDC reference. Return the saved revision by default. With `refresh: true`, compare new candidates with the saved product. |
+| PUT /api/products/{id} (planned) | Create, correct or confirm a product and its aliases atomically |
 | GET /api/days/{date} | Return active entries, totals and a day revision |
 | GET /api/recent | Return recent distinct foods and last portions |
 | PUT /api/entries/{id} | Create, edit or restore an entry from a specific revision |
@@ -206,8 +216,8 @@ Provide a host-side daily consistent SQLite backup and versioned JSON export/imp
 
 Restore into a temporary database. Validate schema version, integrity, references, counts and daily totals before replacing the live file. Require explicit confirmation and a rollback copy. Stop writes during the swap. Invalidate stale device caches after restore and require review of outstanding mutations before replay.
 
-The [host recovery commands](docs/recovery.md) use archive format 1 for
-ledger schema 4. The server returns `X-MacroScan-Generation` on API responses.
+The [host recovery commands](docs/recovery.md) write archive format 2 for
+ledger schema 5 and accept format 1 / schema 4 backups. The server returns `X-MacroScan-Generation` on API responses.
 After a restore, clients must send the current generation on ledger writes.
 A stale generation returns HTTP 412. Pause the old tab, review pending changes
 and reload before resuming. Keep Markdown copy history separate per generation.

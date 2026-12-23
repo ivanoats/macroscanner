@@ -99,8 +99,14 @@ export const writeSchema = z.strictObject({
         .regex(/^\d{14}$/)
         .optional(),
       corrected: z.boolean(),
+      revision: z.int().nonnegative().optional(),
+      manualBarcode: z.literal(true).optional(),
       reference: z.enum(["serving", "per100"]),
     })
+    .refine(
+      ({ code, manualBarcode, corrected }) =>
+        !manualBarcode || (corrected && !code.startsWith("fdc:")),
+    )
     .refine(
       ({ code, gtin14 }) =>
         !gtin14 ||
@@ -187,6 +193,7 @@ export function createEntry(w: Write, matchesCatalog = false) {
         ...(w.catalog
           ? {
               externalRef: w.catalog.code,
+              ...(w.catalog.manualBarcode ? { manualBarcode: true } : {}),
               ...(w.catalog.gtin14 ? { gtin14: w.catalog.gtin14 } : {}),
               lookupAt: w.catalog.capturedAt,
               reference: w.catalog.reference,
@@ -267,6 +274,7 @@ export function portionText({ resolved }: Pick<Entry, "resolved">) {
 }
 export function sourceName(entry: Entry) {
   const provenance = entry.snapshot.provenance;
+  if (provenance.manualBarcode) return "Manual";
   if (provenance.source === "usda") return "USDA FoodData Central";
   if (provenance.externalRef?.startsWith("fdc:"))
     return "Manual (edited from USDA)";

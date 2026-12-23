@@ -38,6 +38,28 @@ only after comparing it. Editing nutrition values marks the entry as a manual
 correction and retains the source barcode. Adjusting the portion keeps the
 original source. A second scan asks before replacing an edited form.
 
+## Reuse a saved product
+
+MacroScan saves complete matches in SQLite. Equivalent UPC and EAN scans share
+one product. Generic USDA foods use the FoodData Central ID. Each device
+checks the host for the latest version on lookup. A saved match avoids a
+request to either food provider. A miss or outage is never cached.
+
+For an unknown package, choose **Enter label for** the scanned number, fill
+in the label and log a portion. Logging also saves a selected match, correction
+or confirmation. Other devices get it on their next lookup. Earlier entries
+keep their original facts. If another device changed the product first,
+look it up again to compare the labels before submitting.
+
+Use **Refresh product** to request fresh catalog data. Compare the saved and
+proposed values, then select a label. Only logging the replacement changes
+the saved product. Undoing a log removes the entry and keeps the product.
+
+IndexedDB keeps a private copy in this browser. With the app already loaded,
+a failed connection can show that last known label. Reconnect to log it.
+Clearing site data removes device copies. A restore starts a new cache
+namespace. Device copies are outside the host backup.
+
 ## Log a portion
 
 Select the date, enter the serving size in grams or milliliters and fill in all
@@ -162,10 +184,11 @@ database location. Anyone who can reach this service can read and change
 entries, so restrict access before sharing the URL.
 
 When opening an older ledger, the server creates a private backup alongside
-it before migrating to version 4. A version 3 ledger gets a `.v3-<uuid>.db`
-backup. The same naming convention applies to versions 1 and 2. SQLite
+it before migrating to version 5. A version 4 ledger gets a `.v4-<uuid>.db`
+backup. The same naming convention applies to versions 1 through 3. SQLite
 retains entries, edits and deletion receipts and records each change to
-daily targets separately. Older builds cannot open version 4. Rolling back
+daily targets separately. The product cache starts empty and fills on lookup.
+Older builds cannot open version 5. Rolling back
 to the backup would omit all subsequent writes.
 
 Open [the local preview](http://127.0.0.1:3001). Use this exact origin. Try

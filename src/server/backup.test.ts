@@ -167,7 +167,7 @@ it("rejects damaged data, version changes and altered totals before replacement"
   const before = readFileSync(live);
   const original = snapshotLedger(live);
   for (const archive of [
-    { ...original, manifest: { ...original.manifest, version: 2 } },
+    { ...original, manifest: { ...original.manifest, version: 99 } },
     { ...original, manifest: { ...original.manifest, days: {} } },
     { ...original, rows: { ...original.rows, settings: [] } },
     { ...original, rows: { ...original.rows, deletions: [] } },

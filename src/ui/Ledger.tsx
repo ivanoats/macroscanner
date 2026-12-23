@@ -1,3 +1,4 @@
+import { rememberProduct } from "../storage/productCache.ts";
 import { ledgerFetch } from "./ledgerFetch.ts";
 import { button, card, fieldInput } from "../../styled-system/recipes";
 import { useState, useEffect, useRef } from "react";
@@ -68,6 +69,7 @@ function fromProduct(product: Product) {
   return {
     ...blank,
     name: product.name,
+    confirmed: product.cache?.confirmed ?? false,
     unit: n.unit ?? "",
     amount: String(n.amount ?? ""),
     kcal: String(n.values.kcal ?? ""),
@@ -231,7 +233,12 @@ export function Ledger({ product }: { product?: Product | null }) {
       : undefined;
   const usda = imported?.code.startsWith("fdc:");
   const generic = usda && !imported?.gtin14;
-  const provider = usda ? "USDA FoodData Central" : "Open Food Facts";
+  const provider =
+    imported?.cache?.manual || imported?.manualBarcode
+      ? "Manual label"
+      : usda
+        ? "USDA FoodData Central"
+        : "Open Food Facts";
   const corrected =
     imported &&
     (
@@ -321,8 +328,15 @@ export function Ledger({ product }: { product?: Product | null }) {
                 code: imported.code,
                 gtin14: imported.gtin14,
                 capturedAt: imported.capturedAt,
-                corrected: Boolean(corrected),
-                reference: imported.nutrition.reference,
+                corrected: Boolean(
+                  corrected || imported.cache?.manual || imported.manualBarcode,
+                ),
+                revision: imported.cache?.revision ?? imported.proposedFor,
+                manualBarcode: imported.manualBarcode,
+                reference:
+                  label.data.amount === 100
+                    ? imported.nutrition.reference
+                    : "serving",
               },
             }
           : {}),
@@ -361,11 +375,31 @@ export function Ledger({ product }: { product?: Product | null }) {
         await finishUndo(response);
         return;
       }
+      if (
+        response.status === 409 &&
+        "label" in write &&
+        (
+          await response
+            .clone()
+            .json()
+            .catch(() => null)
+        )?.status === "product_conflict"
+      ) {
+        setPending(null);
+        setError(
+          "This product changed on another device. Look it up again and review the saved label before logging.",
+        );
+        return;
+      }
       if ([400, 404, 409, 422].includes(response.status)) {
         await rejectWrite(write, response.status);
         return;
       }
       if (!response.ok) throw Error();
+      if ("label" in write && write.catalog?.revision !== undefined) {
+        const result = await response.json().catch(() => null);
+        if (result?.product) void rememberProduct(result.product);
+      }
       setPending(null);
       setEditing(false);
       setForm(blank);
@@ -564,6 +598,10 @@ export function Ledger({ product }: { product?: Product | null }) {
         )}
         {imported && (
           <p>
+            {imported.proposedFor !== undefined &&
+              !imported.manualBarcode &&
+              imported.proposedFor > 0 &&
+              "Logging this label replaces the saved product. "}
             {corrected ? "Manual correction" : provider} · {imported.code}
             {imported.nutrition.label && (
               <> · Package serving {imported.nutrition.label}</>

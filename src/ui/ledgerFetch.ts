@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { daySchema } from "../domain/ledger.ts";
 
-type Route = "settings" | "recent" | { day: string } | { entry: string };
+type Route =
+  "lookup" | "settings" | "recent" | { day: string } | { entry: string };
 
 function endpoint(route: Route) {
+  if (route === "lookup") return "/api/lookup";
   if (route === "settings") return "/api/settings";
   if (route === "recent") return "/api/recent";
   if ("day" in route) return `/api/days/${daySchema.parse(route.day)}`;
@@ -20,7 +22,12 @@ export function historyNamespace() {
 
 export async function ledgerFetch(route: Route, options: RequestInit) {
   if (restored) throw new Error("Ledger restored");
-  if (options.method && options.method !== "GET" && !generation)
+  if (
+    route !== "lookup" &&
+    options.method &&
+    options.method !== "GET" &&
+    !generation
+  )
     throw new Error("Load the ledger before saving");
   const headers = new Headers(options.headers);
   if (generation) headers.set("X-MacroScan-Generation", generation);

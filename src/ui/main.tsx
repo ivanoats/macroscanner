@@ -1,3 +1,5 @@
+import { ledgerFetch } from "./ledgerFetch.ts";
+import { readProduct, rememberProduct } from "../storage/productCache.ts";
 import type { Match } from "../adapters/search.ts";
 import { button, card, fieldInput } from "../../styled-system/recipes";
 import { Ledger } from "./Ledger.tsx";
@@ -15,7 +17,12 @@ function choiceLabel(product: Product) {
   return [
     name,
     brand,
-    gtin14 ? "USDA" : "Open Food Facts",
+    product.cache ? "Saved label" : "Catalog",
+    product.cache?.manual
+      ? "Manual"
+      : gtin14 || code.startsWith("fdc:")
+        ? "USDA"
+        : "Open Food Facts",
     code,
     `${rounded(values.kcal)} kcal per ${basis}`,
     `Protein ${rounded(values.protein)} g, carbs ${rounded(values.carbs)} g, fat ${rounded(values.fat)} g`,
@@ -30,6 +37,8 @@ export function App() {
   const [generic, setGeneric] = useState(false);
   const provider = generic ? "USDA FoodData Central" : "Open Food Facts";
   const [query, setQuery] = useState("");
+  const [missing, setMissing] = useState<Barcode | null>(null);
+  const lastLookup = useRef<Barcode | string | null>(null);
   const [choices, setChoices] = useState<Product[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [searching, setSearching] = useState(false);
@@ -45,6 +54,7 @@ export function App() {
   > | null>(null);
   const length = raw.replace(/[ -]/g, "").length;
   function cancel() {
+    setMissing(null);
     setChoices([]);
     setMatches([]);
     setSearching(false);
@@ -126,11 +136,14 @@ export function App() {
       if (!controller.signal.aborted) setSearching(false);
     }
   }
-  async function lookup(code: Barcode | string | null) {
+  async function lookup(code: Barcode | string | null, refresh = false) {
     cancel();
-    setProduct(null);
+    if (!refresh) setProduct(null);
     if (!code)
       return setMessage("Check the barcode length, format and check digit.");
+    lastLookup.current = code;
+    const identity = typeof code === "string" ? code : code.gtin14;
+    const local = readProduct(identity);
     if (typeof code !== "string") {
       setRaw(code.raw);
       setEight(code.format);
@@ -142,14 +155,15 @@ export function App() {
     );
     const controller = (session.current = new AbortController());
     try {
-      const response = await fetch("/api/lookup", {
+      const response = await ledgerFetch("lookup", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-MacroScan": "1" },
-        body: JSON.stringify(
-          typeof code === "string"
+        body: JSON.stringify({
+          ...(typeof code === "string"
             ? { generic: code }
-            : { raw: code.raw, format: code.format },
-        ),
+            : { raw: code.raw, format: code.format }),
+          ...(refresh ? { refresh: true } : {}),
+        }),
         signal: controller.signal,
       });
       const result: Result | null = await response.json().catch(() => null);
@@ -162,7 +176,9 @@ export function App() {
       ) {
         setChoices(result.items);
         setMessage(
-          "Multiple records match this barcode. Choose the one that matches your package.",
+          refresh
+            ? "Compare the saved label with the catalog. Keep the saved label or choose a replacement to log."
+            : "Multiple records match this barcode. Choose the one that matches your package.",
         );
         return;
       }
@@ -181,8 +197,15 @@ export function App() {
         );
       if (result.status === "found") {
         setProduct(result);
+        void rememberProduct(result);
         setMessage("");
-      } else
+      } else {
+        if (
+          !refresh &&
+          typeof code !== "string" &&
+          result.status !== "unavailable"
+        )
+          setMissing(code);
         setMessage(
           {
             incomplete: "The product record is incomplete.",
@@ -190,9 +213,16 @@ export function App() {
             unavailable: "Lookup unavailable. Try again.",
           }[result.status],
         );
+      }
     } catch {
-      if (!controller.signal.aborted)
-        setMessage("Cannot reach the lookup service. Try again.");
+      const saved = await local;
+      if (controller.signal.aborted) return;
+      if (saved && !refresh) {
+        setProduct(saved);
+        setMessage(
+          "Offline · showing the last label saved on this device. Reconnect before logging.",
+        );
+      } else setMessage("Cannot reach the lookup service. Try again.");
     }
   }
   async function start() {
@@ -371,23 +401,69 @@ export function App() {
           <output ref={lookupStatus} tabIndex={-1}>
             {message}
           </output>
+          {missing && (
+            <button
+              className={button()}
+              type="button"
+              onClick={() => {
+                const code = missing.candidates[0];
+                cancel();
+                setProduct({
+                  status: "found",
+                  name: "",
+                  brand: "",
+                  code,
+                  capturedAt: new Date().toISOString(),
+                  manualBarcode: true,
+                  proposedFor: 0,
+                  nutrition: {
+                    unit: "g",
+                    amount: undefined,
+                    suggestedAmount: undefined,
+                    label: "",
+                    conflict: false,
+                    reference: "serving",
+                    values: {
+                      kcal: undefined,
+                      protein: undefined,
+                      carbs: undefined,
+                      fat: undefined,
+                    },
+                  },
+                });
+              }}
+            >
+              Enter label for {missing.raw}
+            </button>
+          )}
           {product && (
             <article className={card()}>
               <small>
-                {product.code.startsWith("fdc:")
-                  ? "USDA FoodData Central"
-                  : "Open Food Facts"}{" "}
-                · Unverified
+                {product.cache?.manual || product.manualBarcode
+                  ? "Manual label"
+                  : product.code.startsWith("fdc:")
+                    ? "USDA FoodData Central"
+                    : "Open Food Facts"}{" "}
+                · {product.cache?.confirmed ? "Label confirmed" : "Unverified"}
               </small>
               <h2>{product.name}</h2>
               {[product.brand, product.code, product.gtin14]
                 .filter(Boolean)
                 .join(" · ")}
+              {product.cache && (
+                <button
+                  className={button({ variant: "secondary" })}
+                  type="button"
+                  onClick={() => lookup(lastLookup.current, true)}
+                >
+                  Refresh product
+                </button>
+              )}
             </article>
           )}
           {choices.map((choice) => (
             <button
-              key={choice.code}
+              key={(choice.cache ? "saved:" : "new:") + choice.code}
               type="button"
               className={`${button({ variant: "secondary" })} food-match`}
               onClick={() => {

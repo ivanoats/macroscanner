@@ -1,3 +1,5 @@
+import { productKey } from "../domain/product.ts";
+import { ProductConflict } from "./products.ts";
 import { usdaClient } from "../adapters/usda.ts";
 import { searchSchema, searchFoods } from "../adapters/search.ts";
 import { Hono } from "hono";
@@ -68,8 +70,8 @@ export function createApp(
     pendingBarcodes.set(code.gtin14, work);
     return work;
   }
-  // Only attribute facts that this server actually returned. Bound memory
-  // and fall back to manual attribution after eviction or a restart.
+  // A proposed replacement has no persistent revision until the user logs it.
+  // Keep only recent proposals for provider attribution.
   const lookups = new Map<string, Product>();
 
   const host = new URL(origin).host;
@@ -151,11 +153,19 @@ export function createApp(
     if (!input.success || input.data.id !== c.req.param("id"))
       return c.json({ status: "invalid" }, 400);
     const { catalog, label } = input.data;
+    const identity = catalog && productKey(catalog);
+    const current = identity ? ledger.cache.get(identity) : undefined;
     const match =
-      catalog && lookups.get(`${catalog.code}:${catalog.capturedAt}`);
+      catalog &&
+      (current &&
+      current.code === catalog.code &&
+      current.capturedAt === catalog.capturedAt
+        ? current
+        : lookups.get(`${catalog.code}:${catalog.capturedAt}`));
     const original = match?.nutrition;
     const matchesCatalog =
       original !== undefined &&
+      !original.conflict &&
       match?.name === label.name &&
       match.gtin14 === catalog?.gtin14 &&
       original.reference === catalog?.reference &&
@@ -165,8 +175,21 @@ export function createApp(
       original.values.protein === label.protein &&
       original.values.carbs === label.carbs &&
       original.values.fat === label.fat;
-    const entry = ledger.save(input.data, matchesCatalog);
-    return entry ? c.json(entry) : c.json({ status: "conflict" }, 409);
+    try {
+      const entry = ledger.save(
+        input.data,
+        matchesCatalog && !match?.cache?.manual,
+        { match, unchanged: matchesCatalog },
+      );
+      if (!entry) return c.json({ status: "conflict" }, 409);
+      if (identity && catalog?.revision !== undefined)
+        return c.json({ ...entry, product: ledger.cache.get(identity) });
+      return c.json(entry);
+    } catch (error) {
+      if (error instanceof ProductConflict)
+        return c.json({ status: "product_conflict" }, 409);
+      throw error;
+    }
   });
   let searches: number[] = [];
   app.post("/api/search", bodyLimit({ maxSize: 1024 }), async (c) => {
@@ -189,10 +212,23 @@ export function createApp(
   });
   app.post("/api/lookup", bodyLimit({ maxSize: 1024 }), async (c) => {
     const body = await c.req
-      .json<{ generic?: unknown; raw?: unknown; format?: unknown }>()
+      .json<{
+        generic?: unknown;
+        raw?: unknown;
+        format?: unknown;
+        refresh?: unknown;
+      }>()
       .catch(() => null);
     const code = barcode(body?.raw, body?.format);
     const generic = body?.generic;
+    const identity = typeof generic === "string" ? generic : code?.gtin14;
+    if (
+      !identity ||
+      (typeof generic === "string" && !/^fdc:[1-9]\d{0,14}$/.test(generic))
+    )
+      return c.json({ status: "invalid" }, 400);
+    const cached = ledger.cache.get(identity);
+    if (cached && body?.refresh !== true) return c.json(cached);
     let result;
     if (typeof generic === "string") {
       if (!usda) return c.json({ status: "disabled" }, 503);
@@ -202,6 +238,29 @@ export function createApp(
     }
     if (!result || result.status === "invalid")
       return c.json({ status: "invalid" }, 400);
+    const latest = ledger.cache.get(identity);
+    if (latest && latest.cache?.revision !== cached?.cache?.revision)
+      return c.json(latest);
+    if (result.status === "found" && !cached && complete(result)) {
+      result = ledger.cache.remember(identity, result);
+    }
+    if (result.status === "found" && cached) {
+      result = {
+        status: "choices" as const,
+        items: [cached, { ...result, proposedFor: cached.cache!.revision }],
+      };
+    } else if (result.status === "choices") {
+      const proposed = result.items.map((p) => ({
+        ...p,
+        proposedFor: cached?.cache?.revision ?? 0,
+      }));
+      result = {
+        status: "choices" as const,
+        items: cached ? [cached, ...proposed] : proposed,
+      };
+    } else if (result.status === "found" && !result.cache) {
+      result = { ...result, proposedFor: 0 };
+    }
     const products =
       result.status === "found"
         ? [result]
@@ -209,6 +268,7 @@ export function createApp(
           ? result.items
           : [];
     for (const product of products) {
+      if (product.cache) continue;
       lookups.set(`${product.code}:${product.capturedAt}`, product);
       const first = lookups.keys().next();
       if (lookups.size > 256 && !first.done) lookups.delete(first.value);

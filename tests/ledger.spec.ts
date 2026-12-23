@@ -545,3 +545,82 @@ test("a branded barcode requires a choice and keeps USDA attribution after confi
   await expect(entry).toContainText("60 g");
   await expect(entry).toContainText("240 kcal");
 });
+
+test("a manual UPC-E label is available by UPC-A in a fresh browser and offline in the original tab", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-11-27");
+  const code = page.getByLabel("Barcode number");
+  await code.fill("04252614");
+  await page.getByLabel("Barcode format").selectOption("UPC_E");
+  await page.getByText("Look up").click();
+  await page.getByRole("button", { name: "Enter label for 04252614" }).click();
+  for (const [field, value] of Object.entries({
+    "Food name": "Manual rye",
+    "Serving size": "40",
+    "Calories (kcal)": "90",
+    "Protein (g)": "3",
+    "Carbs (g)": "18",
+    "Fat (g)": "1",
+  }))
+    await page.getByLabel(field, { exact: true }).fill(value);
+  await page.getByLabel("I checked the package label").check();
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toContainText(
+    "Manual · Label confirmed",
+  );
+  const other = await browser.newPage({ baseURL });
+  try {
+    await other.goto("/");
+    await other.getByLabel("Barcode number").fill("042100005264");
+    await other.getByText("Look up").click();
+    await expect(other.getByLabel("Food name", { exact: true })).toHaveValue(
+      "Manual rye",
+    );
+    await expect(other.getByLabel("I checked the package label")).toBeChecked();
+  } finally {
+    await other.close();
+  }
+  await page.reload();
+  await page.route("**/api/lookup", (route) => route.abort());
+  await code.fill("042100005264");
+  await page.getByText("Look up").click();
+  await expect(page.getByText(/Offline · showing/)).toBeVisible();
+  await expect(page.getByLabel("Calories (kcal)", { exact: true })).toHaveValue(
+    "90",
+  );
+});
+
+test("refresh compares a corrected label without silently replacing it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-11-28");
+  const code = page.getByLabel("Barcode number");
+  await code.fill("5449000000996");
+  await page.getByText("Look up").click();
+  const calories = page.getByLabel("Calories (kcal)", { exact: true });
+  await calories.fill("50");
+  await page.getByLabel("I checked the package label").check();
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toContainText(
+    "Manual (edited from OFF)",
+  );
+  await page.reload();
+  await code.fill("5449000000996");
+  await page.getByText("Look up").click();
+  await expect(calories).toHaveValue("50");
+  await page.getByText("Refresh product").click();
+  await expect(
+    page.getByRole("button", { name: /Saved label.*50 kcal/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Catalog.*44 kcal/ }).click();
+  await expect(calories).toHaveValue("44");
+  await page.reload();
+  await code.fill("5449000000996");
+  await page.getByText("Look up").click();
+  await expect(calories).toHaveValue("50");
+});
