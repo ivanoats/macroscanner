@@ -1,4 +1,6 @@
 import { expect, it, vi, onTestFinished } from "vitest";
+import { usdaClient } from "../adapters/usda.ts";
+import { barcode } from "../domain/barcode.ts";
 import { createApp } from "./app.ts";
 import { openLedger } from "./ledger.ts";
 
@@ -70,6 +72,24 @@ function setup(
   }
   onTestFinished(() => ledger.close());
   return { request, scan };
+}
+
+function usdaScan(
+  respond: (
+    path: string,
+    query?: string,
+    signal?: AbortSignal | null,
+  ) => Response | Promise<Response>,
+) {
+  const code = barcode(raw, "UPC_A")!;
+  const client = usdaClient("fixture", async (url, init) =>
+    respond(
+      new URL(String(url)).pathname,
+      init?.body ? JSON.parse(String(init.body)).query : undefined,
+      init?.signal,
+    ),
+  );
+  return () => client.branded(code);
 }
 
 it("checks exact identities beyond the first result and coalesces UPC and EAN lookups", async () => {
@@ -234,4 +254,57 @@ it("limits detail requests for ambiguous results", async () => {
   expect(
     request.mock.calls.some(([url]) => String(url).includes("/food/")),
   ).toBe(false);
+});
+
+const other = { ...identity, fdcId: 124 };
+it.each([
+  ["a later search fails", { foods: [identity] }, "0041303001233"],
+  ["another detail fails", { foods: [identity, other] }, "/food/124"],
+  ["the search is truncated", { foods: [identity], totalHits: 51 }, "none"],
+])("keeps an exact match when %s", async (_, found, broken) => {
+  const scan = usdaScan((path, query) => {
+    if (query === broken || path.endsWith(broken))
+      return new Response(null, { status: 500 });
+    return Response.json(path.endsWith("/foods/search") ? found : detail);
+  });
+  expect(await scan()).toMatchObject({ status: "found", code: "fdc:123" });
+});
+
+it.each([
+  ["a search is truncated", { foods: [], totalHits: 51 }],
+  ["every detail fails", { foods: [identity] }],
+])("does not report a miss when %s", async (_, found) => {
+  const scan = usdaScan((path) =>
+    path.endsWith("/foods/search")
+      ? Response.json(found)
+      : new Response(null, { status: 500 }),
+  );
+  expect(await scan()).toEqual({ status: "unavailable" });
+});
+
+it("leaves time for details when a search stalls and bounds the total", async () => {
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms / 100);
+    return controller.signal;
+  });
+  onTestFinished(() => timeout.mockRestore());
+  const stall = (signal?: AbortSignal | null) =>
+    new Promise<Response>((_, reject) => {
+      if (signal?.aborted) reject(new Error("Aborted"));
+      signal?.addEventListener("abort", () => reject(new Error("Aborted")));
+    });
+  const scan = usdaScan((path, query, signal) => {
+    if (query && query !== raw) return stall(signal);
+    return Response.json(
+      path.endsWith("/foods/search") ? { foods: [identity] } : detail,
+    );
+  });
+  expect(await scan()).toMatchObject({ status: "found", code: "fdc:123" });
+  const stalled = usdaScan((path, _, signal) =>
+    path.endsWith("/foods/search")
+      ? Response.json({ foods: [identity] })
+      : stall(signal),
+  );
+  expect(await stalled()).toEqual({ status: "unavailable" });
 });

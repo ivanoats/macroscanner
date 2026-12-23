@@ -5,6 +5,7 @@ import type { Product, Result } from "./off.ts";
 type Read = (
   path: string,
   body?: string,
+  signal?: AbortSignal,
 ) => Promise<{ raw: unknown; capturedAt: string }>;
 const identity = z.object({
   dataType: z.literal("Branded"),
@@ -87,23 +88,34 @@ const responseSchema = z.object({
   foods: z.array(z.unknown()),
   totalHits: z.int().nonnegative().optional(),
 });
+// Reserve part of the total for details when a search stalls.
+const SEARCH_TIMEOUT = 5000;
+const TOTAL_TIMEOUT = 8000;
+
 async function candidates(code: Barcode, read: Read) {
+  const signal = AbortSignal.timeout(SEARCH_TIMEOUT);
   const ids = new Set<number>();
+  let failed = false;
   for (const query of code.candidates) {
-    const { raw } = await read(
-      "foods/search",
-      JSON.stringify({ query, dataType: ["Branded"], pageSize: 50 }),
-    );
-    const { foods, totalHits } = responseSchema.parse(raw);
-    for (const row of foods) {
-      const hit = identity.safeParse(row);
-      if (hit.success && hit.data.gtinUpc.padStart(14, "0") === code.gtin14)
-        ids.add(hit.data.fdcId);
+    try {
+      const { raw } = await read(
+        "foods/search",
+        JSON.stringify({ query, dataType: ["Branded"], pageSize: 50 }),
+        signal,
+      );
+      const { foods, totalHits } = responseSchema.parse(raw);
+      for (const row of foods) {
+        const hit = identity.safeParse(row);
+        if (hit.success && hit.data.gtinUpc.padStart(14, "0") === code.gtin14)
+          ids.add(hit.data.fdcId);
+      }
+      // Unseen rows could hold a match, so this cannot prove a miss.
+      if ((totalHits ?? 0) > foods.length) failed = true;
+    } catch {
+      failed = true;
     }
-    if ((totalHits ?? 0) > foods.length || ids.size > 5)
-      throw new Error("Ambiguous branded search");
   }
-  return [...ids];
+  return { ids: [...ids], failed };
 }
 
 export async function brandedLookup(
@@ -111,28 +123,33 @@ export async function brandedLookup(
   read: Read,
   profile: Profile,
 ): Promise<Result> {
-  try {
-    const ids = await candidates(code, read);
-    if (!ids.length) return { status: "not_found" };
-    const products = await Promise.all(
-      ids.map(async (id) => {
-        const { raw, capturedAt } = await read(`food/${id}`);
-        const detail = branded.safeParse(raw);
-        if (
-          !detail.success ||
-          detail.data.fdcId !== id ||
-          detail.data.gtinUpc.padStart(14, "0") !== code.gtin14
-        )
-          return;
-        return parseProduct(detail.data, capturedAt, profile);
-      }),
-    );
-    const usable = products.filter((p): p is Product => p !== undefined);
-    if (!usable.length) return { status: "incomplete" };
-    return usable.length === 1
-      ? usable[0]
-      : { status: "choices", items: usable };
-  } catch {
-    return { status: "unavailable" };
-  }
+  const signal = AbortSignal.timeout(TOTAL_TIMEOUT);
+  const { ids, failed } = await candidates(code, read);
+  // Too many exact matches to fetch or choose between.
+  if (ids.length > 5) return { status: "unavailable" };
+  if (!ids.length) return { status: failed ? "unavailable" : "not_found" };
+  const results = await Promise.allSettled(
+    ids.map(async (id) => {
+      const { raw, capturedAt } = await read(`food/${id}`, undefined, signal);
+      const detail = branded.safeParse(raw);
+      if (
+        !detail.success ||
+        detail.data.fdcId !== id ||
+        detail.data.gtinUpc.padStart(14, "0") !== code.gtin14
+      )
+        return;
+      return parseProduct(detail.data, capturedAt, profile);
+    }),
+  );
+  const usable = results.flatMap((result) =>
+    result.status === "fulfilled" && result.value ? [result.value] : [],
+  );
+  if (usable.length > 1) return { status: "choices", items: usable };
+  if (usable.length === 1) return usable[0];
+  return {
+    status:
+      failed || results.some(({ status }) => status === "rejected")
+        ? "unavailable"
+        : "incomplete",
+  };
 }

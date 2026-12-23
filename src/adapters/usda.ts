@@ -73,7 +73,7 @@ export function usdaClient(key: string, request: typeof fetch) {
     string,
     Promise<{ raw: unknown; capturedAt: string }>
   >();
-  async function fetchData(path: string, body?: string) {
+  async function fetchData(path: string, body?: string, signal?: AbortSignal) {
     if (Date.now() < retryAt) throw new Error("Rate limited");
     const response = await request(`https://api.nal.usda.gov/fdc/v1/${path}`, {
       method: body ? "POST" : "GET",
@@ -83,7 +83,7 @@ export function usdaClient(key: string, request: typeof fetch) {
         Accept: "application/json",
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
-      signal: AbortSignal.timeout(8000),
+      signal: signal ?? AbortSignal.timeout(8000),
       redirect: "error",
     });
     if (!response.ok) {
@@ -101,11 +101,11 @@ export function usdaClient(key: string, request: typeof fetch) {
     }
     return response.json();
   }
-  function read(path: string, body?: string) {
+  function read(path: string, body?: string, signal?: AbortSignal) {
     const requestId = JSON.stringify([path, body]);
     const existing = pending.get(requestId);
     if (existing) return existing;
-    const work = fetchData(path, body)
+    const work = fetchData(path, body, signal)
       .then((raw) => ({ raw, capturedAt: new Date().toISOString() }))
       .finally(() => pending.delete(requestId));
     pending.set(requestId, work);

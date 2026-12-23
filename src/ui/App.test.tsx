@@ -757,10 +757,21 @@ it("shows separate branded matches and submits only the chosen USDA identity", a
   lookup.mockResolvedValueOnce(
     Response.json({
       status: "choices",
-      items: [branded, { ...branded, code: "fdc:456", name: "Spread light" }],
+      items: [
+        {
+          ...item,
+          nutrition: {
+            ...item.nutrition,
+            values: { ...item.nutrition.values, kcal: 406.3097514340344 },
+          },
+        },
+        branded,
+        { ...branded, code: "fdc:456", name: "Spread light" },
+      ],
     }),
   );
   search();
+  await screen.findByRole("button", { name: /· 406\.3 kcal per/ });
   const selected = await screen.findByRole("button", {
     name: /Spread light .*fdc:456/,
   });

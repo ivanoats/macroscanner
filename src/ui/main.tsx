@@ -5,6 +5,9 @@ import { useRef, useState, useEffect } from "react";
 import { barcode, catalogBarcode, type Barcode } from "../domain/barcode.ts";
 import type { Product, Result } from "../adapters/off.ts";
 
+function rounded(value: number | undefined) {
+  return value === undefined ? "?" : Number(value.toFixed(1));
+}
 function choiceLabel(product: Product) {
   const { name, brand, gtin14, code, nutrition } = product;
   const { amount, unit, values } = nutrition;
@@ -14,8 +17,8 @@ function choiceLabel(product: Product) {
     brand,
     gtin14 ? "USDA" : "Open Food Facts",
     code,
-    `${values.kcal ?? "?"} kcal per ${basis}`,
-    `Protein ${values.protein ?? "?"} g, carbs ${values.carbs ?? "?"} g, fat ${values.fat ?? "?"} g`,
+    `${rounded(values.kcal)} kcal per ${basis}`,
+    `Protein ${rounded(values.protein)} g, carbs ${rounded(values.carbs)} g, fat ${rounded(values.fat)} g`,
   ]
     .filter(Boolean)
     .join(" · ");
