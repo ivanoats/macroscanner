@@ -7,7 +7,7 @@
     "node": ">=24.12"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && node scripts/shell.mjs",
     "start": "node src/server/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run src",

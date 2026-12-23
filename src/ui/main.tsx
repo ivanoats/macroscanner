@@ -233,7 +233,7 @@ export function App() {
       if (saved && !refresh) {
         setProduct(saved);
         setMessage(
-          "Offline · showing the last label saved on this device. Reconnect before logging.",
+          "Offline · showing the last label saved on this device. Log a portion now and reconnect to sync.",
         );
       } else setMessage("Cannot reach the lookup service. Try again.");
     } finally {

@@ -16,8 +16,20 @@ function endpoint(route: Route) {
 // Never silently attach an outstanding write to a newly restored ledger.
 let generation: string | undefined;
 let restored = false;
+const lastScope = "macroscan.last-generation";
+function previousGeneration() {
+  try {
+    return localStorage.getItem(lastScope) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+export function canSync() {
+  return !restored && generation !== undefined;
+}
 export function historyNamespace() {
-  return generation && generation !== "0" ? `restored.${generation}` : "v1";
+  const active = generation ?? previousGeneration();
+  return active && active !== "0" ? `restored.${active}` : "v1";
 }
 
 export async function ledgerFetch(route: Route, options: RequestInit) {
@@ -48,6 +60,12 @@ export async function ledgerFetch(route: Route, options: RequestInit) {
       throw new Error("Ledger restored");
     }
     generation = current;
+    try {
+      if (current === "0") localStorage.removeItem(lastScope);
+      else localStorage.setItem(lastScope, current);
+    } catch {
+      /* Private browsing may deny storage. */
+    }
   }
   return response;
 }

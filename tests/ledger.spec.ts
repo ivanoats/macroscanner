@@ -585,12 +585,23 @@ test("a manual UPC-E label is available by UPC-A in a fresh browser and offline 
     await other.close();
   }
   await page.reload();
-  await page.route("**/api/lookup", (route) => route.abort());
+  await page.getByLabel("Ledger date").fill("2026-11-27");
+  await expect(page.locator(".entry")).toHaveCount(1);
+  await page.context().setOffline(true);
   await code.fill("042100005264");
   await page.getByText("Look up").click();
   await expect(page.getByText(/Offline · showing/)).toBeVisible();
   await expect(page.getByLabel("Calories (kcal)", { exact: true })).toHaveValue(
     "90",
+  );
+  await page.getByText("Log item").click();
+  await expect(page.getByText("Pending · not sent")).toBeVisible();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await page.context().setOffline(false);
+  await expect(page.getByText("Copy day")).toBeEnabled();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await expect(page.locator(".entry").last()).toContainText(
+    "Manual · Label confirmed",
   );
 });
 
@@ -682,4 +693,63 @@ test("a saved label can be reused at once and survives a stopped or silent host"
   await page.getByText("Look up").click();
   await expect(offline).toBeHidden();
   await expect(offline).toBeVisible({ timeout: 7000 });
+});
+
+test("offline launch, multiple pending portions, cancellation and reconnect", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  const date = page.getByLabel("Ledger date");
+  await date.fill("2026-07-08");
+  await expect(page.getByText("No food logged yet.")).toBeVisible();
+  await page.getByText("Manual food").click();
+  for (const [label, value] of Object.entries({
+    "Food name": "Offline pear",
+    "Serving size": "100",
+    "Calories (kcal)": "56",
+    "Protein (g)": "1",
+    "Carbs (g)": "13",
+    "Fat (g)": "0",
+  }))
+    await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByText("Log item").click();
+  const repeat = page.getByRole("button", { name: /Repeat Offline pear/ });
+  await expect(repeat).toBeVisible();
+  const assets = await page.evaluate(async () => {
+    const paths = await Promise.all(
+      (await caches.keys()).map(async (key) =>
+        (await (await caches.open(key)).keys()).map(
+          (request) => new URL(request.url).pathname,
+        ),
+      ),
+    );
+    return paths.flat();
+  });
+  expect(assets.some((path) => path.endsWith(".wasm"))).toBe(true);
+  expect(assets.some((path) => path.startsWith("/api/"))).toBe(false);
+  await context.setOffline(true);
+  await page.reload();
+  await date.fill("2026-07-08");
+  await expect(page.getByText(/Cached day/)).toBeVisible();
+  await repeat.click();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await repeat.click();
+  await expect(page.locator(".entry")).toHaveCount(3);
+  await page.getByText("Cancel unsent entry").first().click();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await page.reload();
+  await date.fill("2026-07-08");
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await expect(page.getByText("Copy day")).toBeDisabled();
+  await context.setOffline(false);
+  await expect(page.getByText("Retry save")).toHaveCount(0);
+  await expect(page.getByText("Copy day")).toBeEnabled();
+  await page.reload();
+  await date.fill("2026-07-08");
+  await expect(page.locator(".entry")).toHaveCount(2);
 });

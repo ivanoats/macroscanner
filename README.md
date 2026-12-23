@@ -56,11 +56,29 @@ Use **Refresh product** to request fresh catalog data. Compare the saved and
 proposed values, then select a label. Only logging the replacement changes
 the saved product. Undoing a log removes the entry and keeps the product.
 
-IndexedDB keeps a private copy in this browser. With the app already loaded,
-a failed connection or stopped host can show that last known label.
-Reconnect to log it.
-Clearing site data removes device copies. A restore starts a new cache
-namespace. Device copies are outside the host backup.
+## Log offline
+
+Open MacroScan online over HTTPS or localhost first. On iPhone, use
+**Add to Home Screen** and open that copy online. Look up the labels and
+visit the days you want available there. Each browser keeps its own data.
+The service worker saves the app and barcode decoder. IndexedDB stores
+labels, days, Recents and pending additions.
+
+When disconnected, scan a saved barcode, repeat a recent portion or use
+**Manual food**. Keep the saved label facts and confirmation unchanged.
+Product changes, edits, undo and targets need a connection. A cached day
+shows its last refresh time and partial totals. An unseen day has unknown
+totals. Use **Copy partial day** while additions are pending.
+
+Keep the app open when reconnecting, reopen it or tap **Retry save**.
+Each retry uses the original entry ID, date and receipt key. Cancel an
+unsent entry directly. If delivery is uncertain, retry to check the receipt
+before undoing a repeat. Review rejected drafts and re-enter them with
+current facts. After a host restore, compare earlier drafts against the
+restored ledger before discarding them.
+
+**Clearing site data can erase unsent entries.** Device copies are outside
+the host backup. Wait for the pending list to clear before switching devices.
 
 ## Log a portion
 
@@ -141,7 +159,7 @@ Changing it leaves food history and **Copy day** exports unchanged. Tap
 the saved values beside your draft. **Cancel** keeps the saved values.
 **Replace targets** saves your entire draft, including any blank fields.
 
-Logging, editing and saving targets require a connection to the server.
+Editing saved entries and saving targets require a connection to the server.
 Replacing a food and deleting arbitrary entries are still planned.
 
 ## Copy food logs into chat
