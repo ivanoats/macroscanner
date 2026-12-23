@@ -28,7 +28,9 @@ function access(
           result = cachedProduct(read.result, identity);
           if (
             product?.cache &&
-            (result?.cache?.revision ?? 0) < product.cache.revision
+            // A new host database restarts revisions under a new ID.
+            (result?.cache?.id !== product.cache.id ||
+              result.cache.revision < product.cache.revision)
           )
             store.put(product, key);
         };

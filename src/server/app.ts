@@ -53,7 +53,9 @@ export function createApp(
     if (fallback.status === "found") {
       if (primary.status === "found" && !complete(fallback))
         return { status: "choices", items: [primary, fallback] };
-      return fallback;
+      return primary.status === "unavailable"
+        ? { ...fallback, partial: true }
+        : fallback;
     }
     if (primary.status === "found") return primary;
     if (primary.status === "unavailable" || fallback.status === "unavailable")
@@ -241,7 +243,12 @@ export function createApp(
     const latest = ledger.cache.get(identity);
     if (latest && latest.cache?.revision !== cached?.cache?.revision)
       return c.json(latest);
-    if (result.status === "found" && !cached && complete(result)) {
+    if (
+      result.status === "found" &&
+      !cached &&
+      !result.partial &&
+      complete(result)
+    ) {
       result = ledger.cache.remember(identity, result);
     }
     if (result.status === "found" && cached) {

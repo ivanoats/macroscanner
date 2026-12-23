@@ -624,3 +624,62 @@ test("refresh compares a corrected label without silently replacing it", async (
   await page.getByText("Look up").click();
   await expect(calories).toHaveValue("50");
 });
+
+test("a saved label can be reused at once and survives a stopped or silent host", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-11-29");
+  const code = page.getByLabel("Barcode number");
+  const calories = page.getByLabel("Calories (kcal)", { exact: true });
+  await code.fill("036000291452");
+  await page.getByText("Look up").click();
+  await page
+    .getByRole("button", { name: "Enter label for 036000291452" })
+    .click();
+  for (const [field, value] of Object.entries({
+    "Food name": "Oat bar",
+    "Serving size": "40",
+    "Calories (kcal)": "90",
+    "Protein (g)": "3",
+    "Carbs (g)": "18",
+    "Fat (g)": "1",
+  }))
+    await page.getByLabel(field, { exact: true }).fill(value);
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toHaveCount(1);
+  // The saved product must not reopen the form on its own.
+  await expect(calories).toBeHidden();
+
+  for (const [count, kcal] of [
+    [2, "95"],
+    [3, "97"],
+  ] as const) {
+    await page.getByText("Manual food", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "Replace form with Oat bar" })
+      .click();
+    await page.getByRole("button", { name: "Discard edits" }).click();
+    await expect(calories).toHaveValue(count === 2 ? "90" : "95");
+    await calories.fill(kcal);
+    await page.getByText("Log item").click();
+    await expect(page.locator(".entry")).toHaveCount(count);
+  }
+
+  const offline = page.getByText(/Offline · showing/);
+  await page.reload();
+  await expect(page.getByText("Daily totals")).toBeVisible();
+  await page.route("**/api/lookup", (route) =>
+    route.fulfill({ status: 502, body: "" }),
+  );
+  await code.fill("036000291452");
+  await page.getByText("Look up").click();
+  await expect(offline).toBeVisible();
+  await expect(calories).toHaveValue("97");
+
+  await page.unroute("**/api/lookup");
+  await page.route("**/api/lookup", () => {});
+  await page.getByText("Look up").click();
+  await expect(offline).toBeHidden();
+  await expect(offline).toBeVisible({ timeout: 7000 });
+});

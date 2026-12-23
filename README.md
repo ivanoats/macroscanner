@@ -43,7 +43,8 @@ original source. A second scan asks before replacing an edited form.
 MacroScan saves complete matches in SQLite. Equivalent UPC and EAN scans share
 one product. Generic USDA foods use the FoodData Central ID. Each device
 checks the host for the latest version on lookup. A saved match avoids a
-request to either food provider. A miss or outage is never cached.
+request to either food provider. A miss or outage is never cached. If a
+provider fails during a lookup, a match is saved only when you log it.
 
 For an unknown package, choose **Enter label for** the scanned number, fill
 in the label and log a portion. Logging also saves a selected match, correction
@@ -56,7 +57,8 @@ proposed values, then select a label. Only logging the replacement changes
 the saved product. Undoing a log removes the entry and keeps the product.
 
 IndexedDB keeps a private copy in this browser. With the app already loaded,
-a failed connection can show that last known label. Reconnect to log it.
+a failed connection or stopped host can show that last known label.
+Reconnect to log it.
 Clearing site data removes device copies. A restore starts a new cache
 namespace. Device copies are outside the host backup.
 

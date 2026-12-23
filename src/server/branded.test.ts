@@ -36,11 +36,15 @@ function setup(
     foods?: readonly unknown[];
     detail?: unknown;
     failure?: number;
+    offDown?: boolean;
+    failedDetail?: number;
     key?: string;
   } = {},
 ) {
   const request = vi.fn((url: URL | RequestInfo, init?: RequestInit) => {
     const endpoint = new URL(String(url));
+    if (endpoint.hostname === "world.openfoodfacts.org" && options.offDown)
+      return Promise.resolve(new Response(null, { status: 500 }));
     if (endpoint.hostname === "world.openfoodfacts.org")
       return Promise.resolve(Response.json(options.off ?? { status: 0 }));
     if (options.failure)
@@ -53,7 +57,12 @@ function setup(
         }),
       );
     }
-    return Promise.resolve(Response.json(options.detail ?? detail));
+    const id = Number(endpoint.pathname.split("/").pop());
+    if (id === options.failedDetail)
+      return Promise.resolve(new Response(null, { status: 500 }));
+    return Promise.resolve(
+      Response.json(options.detail ?? { ...detail, fdcId: id }),
+    );
   });
   const ledger = openLedger(":memory:");
   const app = createApp(origin, request, ledger, options.key ?? "fixture");
@@ -307,4 +316,30 @@ it("leaves time for details when a search stalls and bounds the total", async ()
       : stall(signal),
   );
   expect(await stalled()).toEqual({ status: "unavailable" });
+});
+
+it("does not save a match while a competing USDA record is unavailable", async () => {
+  const options = {
+    foods: [identity, { ...identity, fdcId: 124 }],
+    failedDetail: 124,
+  };
+  const { scan } = setup(options);
+  const first = (await scan()).body;
+  expect(first).toMatchObject({ status: "found", code: "fdc:123" });
+  expect(first.cache).toBeUndefined();
+  options.failedDetail = 0;
+  expect((await scan()).body.items).toHaveLength(2);
+});
+
+it("does not save a USDA match while Open Food Facts is unavailable", async () => {
+  const options = { offDown: true };
+  const { request, scan } = setup(options);
+  const first = (await scan()).body;
+  expect(first).toMatchObject({ status: "found", code: "fdc:123" });
+  expect(first.cache).toBeUndefined();
+  options.offDown = false;
+  expect((await scan()).body.cache.revision).toBe(1);
+  const calls = request.mock.calls.length;
+  expect((await scan()).body.cache.revision).toBe(1);
+  expect(request).toHaveBeenCalledTimes(calls);
 });

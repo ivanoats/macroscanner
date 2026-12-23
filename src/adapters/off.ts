@@ -68,6 +68,8 @@ export type Product = Extract<Lookup, { status: "found" }> & {
   cache?: { id: string; revision: number; manual: boolean; confirmed: boolean };
   manualBarcode?: true;
   proposedFor?: number;
+  // A source failed, so a better or competing record may exist.
+  partial?: true;
   gtin14?: string;
   portions?: { label: string; grams: number }[];
 };

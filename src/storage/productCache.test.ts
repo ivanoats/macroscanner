@@ -63,3 +63,13 @@ it("ignores invalid labels and survives unavailable browser storage", async () =
   await rememberProduct(saved);
   expect(await readProduct(key)).toBeUndefined();
 });
+it("replaces a label from an earlier database even at a lower revision", async () => {
+  await rememberProduct({ ...saved, cache: { ...saved.cache!, revision: 3 } });
+  const fresh = {
+    ...saved,
+    name: "Fresh database",
+    cache: { ...saved.cache!, id: crypto.randomUUID() },
+  };
+  await rememberProduct(fresh);
+  expect(await readProduct(key)).toEqual(fresh);
+});

@@ -145,11 +145,8 @@ export async function brandedLookup(
     result.status === "fulfilled" && result.value ? [result.value] : [],
   );
   if (usable.length > 1) return { status: "choices", items: usable };
-  if (usable.length === 1) return usable[0];
-  return {
-    status:
-      failed || results.some(({ status }) => status === "rejected")
-        ? "unavailable"
-        : "incomplete",
-  };
+  const partial = failed || results.some(({ status }) => status === "rejected");
+  if (usable.length === 1)
+    return partial ? { ...usable[0], partial } : usable[0];
+  return { status: partial ? "unavailable" : "incomplete" };
 }

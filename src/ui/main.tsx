@@ -154,6 +154,16 @@ export function App() {
         : `Looking up ${code.raw}…`,
     );
     const controller = (session.current = new AbortController());
+    const expired = new AbortController();
+    const expire = () => expired.abort();
+    // Allow for both providers, but not when this device already has a label.
+    let timeout = setTimeout(expire, 20000);
+    if (!refresh)
+      void local.then((saved) => {
+        if (!saved) return;
+        clearTimeout(timeout);
+        timeout = setTimeout(expire, 5000);
+      });
     try {
       const response = await ledgerFetch("lookup", {
         method: "POST",
@@ -164,10 +174,13 @@ export function App() {
             : { raw: code.raw, format: code.format }),
           ...(refresh ? { refresh: true } : {}),
         }),
-        signal: controller.signal,
+        signal: AbortSignal.any([controller.signal, expired.signal]),
       });
       const result: Result | null = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
+      // The app answers in JSON. A bare 5xx comes from a proxy without a host.
+      if (!result && (expired.signal.aborted || response.status >= 500))
+        throw new Error("Host unavailable");
       if (
         response.ok &&
         result?.status === "choices" &&
@@ -223,6 +236,8 @@ export function App() {
           "Offline · showing the last label saved on this device. Reconnect before logging.",
         );
       } else setMessage("Cannot reach the lookup service. Try again.");
+    } finally {
+      clearTimeout(timeout);
     }
   }
   async function start() {
@@ -285,7 +300,12 @@ export function App() {
       <fieldset className="layout" disabled={restored}>
         <div>
           <h1>Food log</h1>
-          <Ledger product={product} />
+          <Ledger
+            product={product}
+            onProductSaved={(previous, saved) =>
+              setProduct((current) => (current === previous ? saved : current))
+            }
+          />
         </div>
         <aside className={card()}>
           <h2>Find a product</h2>

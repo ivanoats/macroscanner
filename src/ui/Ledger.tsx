@@ -142,7 +142,13 @@ function editNotice(result: EditResult, day: Day) {
   return result.kind === "save" ? "Edit saved." : "Edit undone.";
 }
 
-export function Ledger({ product }: { product?: Product | null }) {
+export function Ledger({
+  product,
+  onProductSaved,
+}: {
+  product?: Product | null;
+  onProductSaved?: (previous: Product, saved: Product) => void;
+}) {
   const [date, setDate] = useState(today);
   const [day, setDay] = useState<Day>();
   const [form, setForm] = useState(blank);
@@ -398,7 +404,14 @@ export function Ledger({ product }: { product?: Product | null }) {
       if (!response.ok) throw Error();
       if ("label" in write && write.catalog?.revision !== undefined) {
         const result = await response.json().catch(() => null);
-        if (result?.product) void rememberProduct(result.product);
+        if (result?.product) {
+          void rememberProduct(result.product);
+          if (onProductSaved && imported && product === imported) {
+            // Keep the saved revision for reuse without reopening the form.
+            handledProduct.current = result.product;
+            onProductSaved(imported, result.product);
+          }
+        }
       }
       setPending(null);
       setEditing(false);
