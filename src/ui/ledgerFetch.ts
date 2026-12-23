@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { daySchema } from "../domain/ledger.ts";
 
-type Route = "settings" | "recent" | { day: string } | { entry: string };
+type Route =
+  "lookup" | "settings" | "recent" | { day: string } | { entry: string };
 
 function endpoint(route: Route) {
+  if (route === "lookup") return "/api/lookup";
   if (route === "settings") return "/api/settings";
   if (route === "recent") return "/api/recent";
   if ("day" in route) return `/api/days/${daySchema.parse(route.day)}`;
@@ -14,13 +16,30 @@ function endpoint(route: Route) {
 // Never silently attach an outstanding write to a newly restored ledger.
 let generation: string | undefined;
 let restored = false;
+const lastScope = "macroscan.last-generation";
+function previousGeneration() {
+  try {
+    return localStorage.getItem(lastScope) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+export function canSync() {
+  return !restored && generation !== undefined;
+}
 export function historyNamespace() {
-  return generation && generation !== "0" ? `restored.${generation}` : "v1";
+  const active = generation ?? previousGeneration();
+  return active && active !== "0" ? `restored.${active}` : "v1";
 }
 
 export async function ledgerFetch(route: Route, options: RequestInit) {
   if (restored) throw new Error("Ledger restored");
-  if (options.method && options.method !== "GET" && !generation)
+  if (
+    route !== "lookup" &&
+    options.method &&
+    options.method !== "GET" &&
+    !generation
+  )
     throw new Error("Load the ledger before saving");
   const headers = new Headers(options.headers);
   if (generation) headers.set("X-MacroScan-Generation", generation);
@@ -41,6 +60,12 @@ export async function ledgerFetch(route: Route, options: RequestInit) {
       throw new Error("Ledger restored");
     }
     generation = current;
+    try {
+      if (current === "0") localStorage.removeItem(lastScope);
+      else localStorage.setItem(lastScope, current);
+    } catch {
+      /* Private browsing may deny storage. */
+    }
   }
   return response;
 }

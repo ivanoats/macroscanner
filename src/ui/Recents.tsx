@@ -1,3 +1,4 @@
+import { storeView, view } from "../storage/offline.ts";
 import { ledgerFetch } from "./ledgerFetch.ts";
 import { useEffect, useState } from "react";
 import { button, card } from "../../styled-system/recipes";
@@ -28,11 +29,19 @@ export function Recents({ day, disabled, repeat }: Readonly<Props>) {
       const recent: Entry[] = await response.json();
       if (!Array.isArray(recent)) throw new Error("Invalid recents");
       if (!controller.signal.aborted) {
+        await storeView("recent", recent);
+        if (controller.signal.aborted) return;
         setItems(recent);
         setFailed(false);
       }
     }
-    load().catch(() => {
+    load().catch(async () => {
+      const cached = await view<Entry[]>("recent");
+      if (cached && !controller.signal.aborted) {
+        setItems(cached.value);
+        setFailed(false);
+        return;
+      }
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();

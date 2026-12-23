@@ -7,7 +7,7 @@
     "node": ">=24.12"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && node scripts/shell.mjs",
     "start": "node src/server/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run src",
@@ -41,6 +41,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "5.1.2",
     "bwip-js": "^4.11.4",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^29.1.1",
     "prettier": "^3.10.3",
     "typescript": "^7.0.2",

@@ -418,6 +418,7 @@ test("a restored ledger pauses the old tab and starts fresh copy history", async
   await page.getByText("Reload ledger").click();
   await page.getByText("Copy new entries").click();
   await expect(page.getByText(/Use Copy day first/)).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("food search offers choices and imports only the selected label", async ({
@@ -510,4 +511,245 @@ test("generic food selection uses household weights and preserves USDA credit", 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("a branded barcode requires a choice and keeps USDA attribution after confirmation", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const day = new Date(Date.UTC(2026, 10, 14 + testInfo.repeatEachIndex))
+    .toISOString()
+    .slice(0, 10);
+  await page.getByLabel("Ledger date").fill(day);
+  await page.getByLabel("Barcode number").fill("041303001233");
+  await page.getByText("Look up").click();
+  await expect(page.getByText(/Multiple records match/)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await expect(page.getByLabel("Food name", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /Herb crackers .*fdc:502/ }).click();
+  await expect(page.getByLabel("Food name", { exact: true })).toHaveValue(
+    "Herb crackers",
+  );
+  await expect(page.getByLabel("Serving size", { exact: true })).toHaveValue(
+    "30",
+  );
+  await page.getByLabel("I checked the package label").check();
+  await page.getByText("2×", { exact: true }).click();
+  await page.getByText("Log item").click();
+  const entry = page.locator(".entry");
+  await expect(entry).toContainText("USDA FoodData Central · Label confirmed");
+  await expect(entry).toContainText("60 g");
+  await expect(entry).toContainText("240 kcal");
+});
+
+test("a manual UPC-E label is available by UPC-A in a fresh browser and offline in the original tab", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-11-27");
+  const code = page.getByLabel("Barcode number");
+  await code.fill("04252614");
+  await page.getByLabel("Barcode format").selectOption("UPC_E");
+  await page.getByText("Look up").click();
+  await page.getByRole("button", { name: "Enter label for 04252614" }).click();
+  for (const [field, value] of Object.entries({
+    "Food name": "Manual rye",
+    "Serving size": "40",
+    "Calories (kcal)": "90",
+    "Protein (g)": "3",
+    "Carbs (g)": "18",
+    "Fat (g)": "1",
+  }))
+    await page.getByLabel(field, { exact: true }).fill(value);
+  await page.getByLabel("I checked the package label").check();
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toContainText(
+    "Manual · Label confirmed",
+  );
+  const other = await browser.newPage({ baseURL });
+  try {
+    await other.goto("/");
+    await other.getByLabel("Barcode number").fill("042100005264");
+    await other.getByText("Look up").click();
+    await expect(other.getByLabel("Food name", { exact: true })).toHaveValue(
+      "Manual rye",
+    );
+    await expect(other.getByLabel("I checked the package label")).toBeChecked();
+  } finally {
+    await other.close();
+  }
+  await page.reload();
+  await page.getByLabel("Ledger date").fill("2026-11-27");
+  await expect(page.locator(".entry")).toHaveCount(1);
+  await page.context().setOffline(true);
+  await code.fill("042100005264");
+  await page.getByText("Look up").click();
+  await expect(page.getByText(/Offline · showing/)).toBeVisible();
+  await expect(page.getByLabel("Calories (kcal)", { exact: true })).toHaveValue(
+    "90",
+  );
+  await page.getByText("Log item").click();
+  await expect(page.getByText("Pending · not sent")).toBeVisible();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await page.context().setOffline(false);
+  await expect(page.getByText("Copy day")).toBeEnabled();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await expect(page.locator(".entry").last()).toContainText(
+    "Manual · Label confirmed",
+  );
+});
+
+test("refresh compares a corrected label without silently replacing it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-11-28");
+  const code = page.getByLabel("Barcode number");
+  await code.fill("5449000000996");
+  await page.getByText("Look up").click();
+  const calories = page.getByLabel("Calories (kcal)", { exact: true });
+  await calories.fill("50");
+  await page.getByLabel("I checked the package label").check();
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toContainText(
+    "Manual (edited from OFF)",
+  );
+  await page.reload();
+  await code.fill("5449000000996");
+  await page.getByText("Look up").click();
+  await expect(calories).toHaveValue("50");
+  await page.getByText("Refresh product").click();
+  await expect(
+    page.getByRole("button", { name: /Saved label.*50 kcal/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Catalog.*44 kcal/ }).click();
+  await expect(calories).toHaveValue("44");
+  await page.reload();
+  await code.fill("5449000000996");
+  await page.getByText("Look up").click();
+  await expect(calories).toHaveValue("50");
+});
+
+test("a saved label can be reused at once and survives a stopped or silent host", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Ledger date").fill("2026-11-29");
+  const code = page.getByLabel("Barcode number");
+  const calories = page.getByLabel("Calories (kcal)", { exact: true });
+  await code.fill("036000291452");
+  await page.getByText("Look up").click();
+  await page
+    .getByRole("button", { name: "Enter label for 036000291452" })
+    .click();
+  for (const [field, value] of Object.entries({
+    "Food name": "Oat bar",
+    "Serving size": "40",
+    "Calories (kcal)": "90",
+    "Protein (g)": "3",
+    "Carbs (g)": "18",
+    "Fat (g)": "1",
+  }))
+    await page.getByLabel(field, { exact: true }).fill(value);
+  await page.getByText("Log item").click();
+  await expect(page.locator(".entry")).toHaveCount(1);
+  // The saved product must not reopen the form on its own.
+  await expect(calories).toBeHidden();
+
+  for (const [count, kcal] of [
+    [2, "95"],
+    [3, "97"],
+  ] as const) {
+    await page.getByText("Manual food", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "Replace form with Oat bar" })
+      .click();
+    await page.getByRole("button", { name: "Discard edits" }).click();
+    await expect(calories).toHaveValue(count === 2 ? "90" : "95");
+    await calories.fill(kcal);
+    await page.getByText("Log item").click();
+    await expect(page.locator(".entry")).toHaveCount(count);
+  }
+
+  const offline = page.getByText(/Offline · showing/);
+  await page.reload();
+  await expect(page.getByText("Daily totals")).toBeVisible();
+  await page.route("**/api/lookup", (route) =>
+    route.fulfill({ status: 502, body: "" }),
+  );
+  await code.fill("036000291452");
+  await page.getByText("Look up").click();
+  await expect(offline).toBeVisible();
+  await expect(calories).toHaveValue("97");
+
+  await page.unroute("**/api/lookup");
+  await page.route("**/api/lookup", () => undefined);
+  await page.getByText("Look up").click();
+  await expect(offline).toBeHidden();
+  await expect(offline).toBeVisible({ timeout: 7000 });
+});
+
+test("offline launch, multiple pending portions, cancellation and reconnect", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  const date = page.getByLabel("Ledger date");
+  await date.fill("2026-07-08");
+  await expect(page.getByText("No food logged yet.")).toBeVisible();
+  await page.getByText("Manual food").click();
+  for (const [label, value] of Object.entries({
+    "Food name": "Offline pear",
+    "Serving size": "100",
+    "Calories (kcal)": "56",
+    "Protein (g)": "1",
+    "Carbs (g)": "13",
+    "Fat (g)": "0",
+  }))
+    await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByText("Log item").click();
+  const repeat = page.getByRole("button", { name: /Repeat Offline pear/ });
+  await expect(repeat).toBeVisible();
+  const assets = await page.evaluate(async () => {
+    const paths = await Promise.all(
+      (await caches.keys()).map(async (key) =>
+        (await (await caches.open(key)).keys()).map(
+          (request) => new URL(request.url).pathname,
+        ),
+      ),
+    );
+    return paths.flat();
+  });
+  expect(assets.some((path) => path.endsWith(".wasm"))).toBe(true);
+  expect(assets.some((path) => path.startsWith("/api/"))).toBe(false);
+  await context.setOffline(true);
+  await page.reload();
+  await date.fill("2026-07-08");
+  await expect(page.getByText(/Cached day/)).toBeVisible();
+  await repeat.click();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await repeat.click();
+  await expect(page.locator(".entry")).toHaveCount(3);
+  await page.getByText("Cancel unsent entry").first().click();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await page.reload();
+  await date.fill("2026-07-08");
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await expect(page.getByText("Copy day")).toBeDisabled();
+  await context.setOffline(false);
+  await expect(page.getByText("Retry save")).toHaveCount(0);
+  await expect(page.getByText("Copy day")).toBeEnabled();
+  await page.reload();
+  await date.fill("2026-07-08");
+  await expect(page.locator(".entry")).toHaveCount(2);
 });

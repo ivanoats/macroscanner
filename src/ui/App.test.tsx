@@ -746,3 +746,43 @@ it.each([
     expect(lookup).not.toHaveBeenCalled();
   },
 );
+
+it("shows separate branded matches and submits only the chosen USDA identity", async () => {
+  const branded = {
+    ...item,
+    gtin14: "03017620422003",
+    brand: "Example",
+    code: "fdc:123",
+  };
+  lookup.mockResolvedValueOnce(
+    Response.json({
+      status: "choices",
+      items: [
+        {
+          ...item,
+          nutrition: {
+            ...item.nutrition,
+            values: { ...item.nutrition.values, kcal: 406.3097514340344 },
+          },
+        },
+        branded,
+        { ...branded, code: "fdc:456", name: "Spread light" },
+      ],
+    }),
+  );
+  search();
+  await screen.findByRole("button", { name: /· 406\.3 kcal per/ });
+  const selected = await screen.findByRole("button", {
+    name: /Spread light .*fdc:456/,
+  });
+  expect(screen.queryByLabelText("Food name")).toBeNull();
+  fireEvent.click(selected);
+  await screen.findByDisplayValue("Spread light");
+  fireEvent.click(screen.getByLabelText("I checked the package label"));
+  click("Log item");
+  await screen.findByText(/Label confirmed/);
+  expect(JSON.parse(save.mock.calls[0][0])).toMatchObject({
+    catalog: { code: "fdc:456", gtin14: branded.gtin14, corrected: false },
+    label: { confirmed: true },
+  });
+});

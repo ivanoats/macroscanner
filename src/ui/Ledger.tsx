@@ -1,4 +1,16 @@
-import { ledgerFetch } from "./ledgerFetch.ts";
+import { rememberProduct } from "../storage/productCache.ts";
+import {
+  snapshot,
+  enqueue,
+  transition,
+  listJobs,
+  withPending,
+  view,
+  storeView,
+  type Job,
+} from "../storage/offline.ts";
+import { Outbox, replay } from "./Outbox.tsx";
+import { ledgerFetch, canSync, historyNamespace } from "./ledgerFetch.ts";
 import { button, card, fieldInput } from "../../styled-system/recipes";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -40,7 +52,9 @@ async function getDay(date: string) {
     },
   );
   if (!res.ok) throw Error();
-  return (await res.json()) as Day;
+  const fresh = (await res.json()) as Day;
+  await storeView(date, fresh);
+  return fresh;
 }
 const blank = {
   name: "",
@@ -68,6 +82,7 @@ function fromProduct(product: Product) {
   return {
     ...blank,
     name: product.name,
+    confirmed: product.cache?.confirmed ?? false,
     unit: n.unit ?? "",
     amount: String(n.amount ?? ""),
     kcal: String(n.values.kcal ?? ""),
@@ -140,9 +155,22 @@ function editNotice(result: EditResult, day: Day) {
   return result.kind === "save" ? "Edit saved." : "Edit undone.";
 }
 
-export function Ledger({ product }: { product?: Product | null }) {
+export function Ledger({
+  product,
+  onProductSaved,
+}: {
+  product?: Product | null;
+  onProductSaved?: (previous: Product, saved: Product) => void;
+}) {
   const [date, setDate] = useState(today);
   const [day, setDay] = useState<Day>();
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [offline, setOffline] = useState(navigator.onLine === false);
+  const [cachedAt, setCachedAt] = useState<number | null>(null);
+  const partial =
+    offline ||
+    Boolean(cachedAt) ||
+    jobs.some((j) => j.scope === historyNamespace() && j.entry.date === date);
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
@@ -220,22 +248,32 @@ export function Ledger({ product }: { product?: Product | null }) {
     handledProduct.current = product;
     if (!editing || form === initial.current) loadProduct(product);
   }, [product, locked, editing, form]);
-  const baseGrams = imported?.portions
-    ? (portionGrams ?? 100)
-    : (imported?.nutrition.suggestedAmount ?? 100);
-  const referenceAmount =
-    imported?.nutrition.reference === "per100" &&
-    form.unit === initial.current.unit &&
-    (form.amount === initial.current.amount || portionGrams !== null)
-      ? baseGrams
-      : undefined;
-  const generic = imported?.code.startsWith("fdc:");
-  const provider = generic ? "USDA FoodData Central" : "Open Food Facts";
-  const corrected =
-    imported &&
-    (
-      ["name", "amount", "unit", "kcal", "protein", "carbs", "fat"] as const
-    ).some((k) => form[k] !== initial.current[k]);
+  function describeLabel() {
+    const baseGrams = imported?.portions
+      ? (portionGrams ?? 100)
+      : (imported?.nutrition.suggestedAmount ?? 100);
+    const referenceAmount =
+      imported?.nutrition.reference === "per100" &&
+      form.unit === initial.current.unit &&
+      (form.amount === initial.current.amount || portionGrams !== null)
+        ? baseGrams
+        : undefined;
+    const usda = imported?.code.startsWith("fdc:");
+    const generic = usda && !imported?.gtin14;
+    const provider =
+      imported?.cache?.manual || imported?.manualBarcode
+        ? "Manual label"
+        : usda
+          ? "USDA FoodData Central"
+          : "Open Food Facts";
+    const corrected =
+      imported &&
+      (
+        ["name", "amount", "unit", "kcal", "protein", "carbs", "fat"] as const
+      ).some((k) => form[k] !== initial.current[k]);
+    return { generic, provider, referenceAmount, corrected };
+  }
+  const { generic, provider, referenceAmount, corrected } = describeLabel();
   const label = labelSchema.safeParse({
     ...form,
     ...Object.fromEntries(
@@ -278,11 +316,20 @@ export function Ledger({ product }: { product?: Product | null }) {
           completion.current = null;
         }
         setFinishing(false);
+        setCachedAt(null);
         setDay(fresh);
         return fresh;
       }
     } catch {
-      if (n === sequence.current) refreshFailed(date);
+      const cached = await view<Day>(date);
+      if (n === sequence.current) {
+        refreshFailed(date);
+        setCachedAt(cached?.at ?? -1);
+        if (cached) {
+          setDay(cached.value);
+          setError("");
+        }
+      }
     }
     return null;
   }
@@ -291,17 +338,72 @@ export function Ledger({ product }: { product?: Product | null }) {
     void refresh(date);
   }, [date]);
 
+  async function reload() {
+    setJobs(await listJobs());
+  }
+  const syncRef = useRef(sync);
+  async function sync(manual = false) {
+    if (saving.current || locked) return;
+    saving.current = true;
+    try {
+      const queued = await listJobs();
+      setJobs(queued);
+      if (!queued.length && !manual && !cachedAt) return;
+      setBusy(true);
+      if (navigator.onLine === false) {
+        if (manual) setError("Still offline. Reconnect to sync.");
+        return;
+      }
+      if (!canSync()) await getDay(date);
+      const changed = await replay();
+      await reload();
+      if (changed || manual || cachedAt || queued.length) {
+        setNotice("");
+        await refresh(date);
+      }
+    } catch {
+      if (manual) setError("Cannot sync yet. Reconnect and retry.");
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+  syncRef.current = sync;
+  useEffect(() => {
+    function connectivity() {
+      setOffline(navigator.onLine === false);
+      if (navigator.onLine !== false) syncRef.current();
+    }
+    window.addEventListener("offline", connectivity);
+    const resume = () => {
+      if (!document.hidden) syncRef.current();
+    };
+    if (typeof indexedDB !== "undefined") syncRef.current();
+    window.addEventListener("online", connectivity);
+    window.addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.removeEventListener("online", connectivity);
+      window.removeEventListener("offline", connectivity);
+      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, []);
+
   function repeat(entry: Entry) {
-    return submit({
-      id: crypto.randomUUID(),
-      key: crypto.randomUUID(),
-      expectedRevision: 0,
-      date,
-      capturedAt: new Date().toISOString(),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      repeatOf: entry.id,
-      sourceRevision: entry.revision,
-    });
+    return submit(
+      {
+        id: crypto.randomUUID(),
+        key: crypto.randomUUID(),
+        expectedRevision: 0,
+        date,
+        capturedAt: new Date().toISOString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        repeatOf: entry.id,
+        sourceRevision: entry.revision,
+      },
+      entry,
+    );
   }
   async function save() {
     if (!label.success) return;
@@ -318,9 +420,17 @@ export function Ledger({ product }: { product?: Product | null }) {
           ? {
               catalog: {
                 code: imported.code,
+                gtin14: imported.gtin14,
                 capturedAt: imported.capturedAt,
-                corrected: Boolean(corrected),
-                reference: imported.nutrition.reference,
+                corrected: Boolean(
+                  corrected || imported.cache?.manual || imported.manualBarcode,
+                ),
+                revision: imported.cache?.revision ?? imported.proposedFor,
+                manualBarcode: imported.manualBarcode,
+                reference:
+                  label.data.amount === 100
+                    ? imported.nutrition.reference
+                    : "serving",
               },
             }
           : {}),
@@ -342,7 +452,90 @@ export function Ledger({ product }: { product?: Product | null }) {
         : "Check the label and date.",
     );
   }
-  async function submit(write: EntryMutation) {
+  async function stageAddition(write: EntryMutation, source?: Entry) {
+    if (("repeatOf" in write || "label" in write) && !pending) {
+      const eligible =
+        "repeatOf" in write ||
+        !write.catalog ||
+        (imported?.cache &&
+          !corrected &&
+          imported.cache.confirmed === write.label.confirmed);
+      if (eligible && typeof indexedDB !== "undefined") {
+        try {
+          await enqueue(snapshot(write, source));
+          return true;
+        } catch {
+          if (navigator.onLine === false || !canSync()) {
+            setPending(null);
+            setError("Device storage unavailable. Reconnect to save.");
+            return null;
+          }
+        }
+      } else if (navigator.onLine === false || !canSync()) {
+        setPending(null);
+        setError("Reconnect to save product changes.");
+        return null;
+      }
+    }
+    return false;
+  }
+  async function updateSavedLabel(write: EntryMutation, response: Response) {
+    if ("label" in write && write.catalog?.revision !== undefined) {
+      const result = await response.json().catch(() => null);
+      if (result?.product) {
+        await rememberProduct(result.product).catch(() =>
+          console.warn("Label cache unavailable"),
+        );
+        if (onProductSaved && imported && product === imported) {
+          // Keep the saved revision for reuse without reopening the form.
+          handledProduct.current = result.product;
+          onProductSaved(imported, result.product);
+        }
+      }
+    }
+  }
+  async function finishResponse(write: EntryMutation, response: Response) {
+    if ("quantity" in write && (response.ok || response.status === 409)) {
+      await finishUndo(response);
+      return;
+    }
+    if (
+      response.status === 409 &&
+      "label" in write &&
+      (
+        await response
+          .clone()
+          .json()
+          .catch(() => null)
+      )?.status === "product_conflict"
+    ) {
+      setPending(null);
+      setError(
+        "This product changed on another device. Look it up again and review the saved label before logging.",
+      );
+      return;
+    }
+    if ([400, 404, 409, 422].includes(response.status)) {
+      await rejectWrite(write, response.status);
+      return;
+    }
+    if (!response.ok) throw Error();
+    await updateSavedLabel(write, response);
+    setPending(null);
+    setEditing(false);
+    setForm(blank);
+    clearImport();
+    const fresh = await refresh(date);
+    if (!fresh) return;
+    if (!("date" in write)) {
+      setNotice("Repeat undone.");
+    } else if (!fresh.entries.some((entry) => entry.id === write.id)) {
+      setNotice("This entry was saved and later removed.");
+    } else if ("repeatOf" in write) {
+      setNotice("Portion logged.");
+    }
+  }
+  async function submit(write: EntryMutation, source?: Entry) {
     if (saving.current) return;
     saving.current = true;
     completion.current = null;
@@ -353,31 +546,51 @@ export function Ledger({ product }: { product?: Product | null }) {
     setOfflineCopy(false);
     setPending(write);
     setError("");
+    let staged = false;
     try {
+      const queued = await stageAddition(write, source);
+      if (queued === null) return;
+      staged = queued;
+      if (staged && (navigator.onLine === false || !canSync()))
+        throw new Error("Waiting for connection");
+      if (staged && !(await transition(write.key, "send"))) {
+        setPending(null);
+        await reload();
+        return;
+      }
       const response = await sendEntry(write);
-      if ("quantity" in write && (response.ok || response.status === 409)) {
-        await finishUndo(response);
-        return;
+      if (staged) {
+        if (response.ok) {
+          if ((await response.clone().json()).id !== write.id) throw Error();
+          await transition(write.key, "ack");
+        } else if ([400, 404, 409, 422].includes(response.status)) {
+          await transition(write.key, "reject");
+          await reload();
+          setPending(null);
+          setEditing(false);
+          setForm(blank);
+          clearImport();
+          return;
+        } else throw Error();
+        staged = false;
       }
-      if ([400, 404, 409, 422].includes(response.status)) {
-        await rejectWrite(write, response.status);
-        return;
-      }
-      if (!response.ok) throw Error();
-      setPending(null);
-      setEditing(false);
-      setForm(blank);
-      clearImport();
-      const fresh = await refresh(date);
-      if (!fresh) return;
-      if (!("date" in write)) {
-        setNotice("Repeat undone.");
-      } else if (!fresh.entries.some((entry) => entry.id === write.id)) {
-        setNotice("This entry was saved and later removed.");
-      } else if ("repeatOf" in write) {
-        setNotice("Portion logged.");
-      }
+      await finishResponse(write, response);
     } catch {
+      if (staged) {
+        setPending(null);
+        setEditing(false);
+        setForm(blank);
+        clearImport();
+        try {
+          await reload();
+          setNotice("Saved on this device. Reconnect to sync.");
+        } catch {
+          setError(
+            "Cannot read pending entries. Check this device before logging again.",
+          );
+        }
+        return;
+      }
       setError(
         write.expectedRevision > 0
           ? "Undo not confirmed. Retry to check the result."
@@ -410,6 +623,7 @@ export function Ledger({ product }: { product?: Product | null }) {
     try {
       const before = readHistory(day.date);
       const fresh = await getDay(day.date);
+      setCachedAt(null);
       setDay(fresh);
       setOfflineCopy(false);
       return prepare(fresh, kind, before);
@@ -425,7 +639,7 @@ export function Ledger({ product }: { product?: Product | null }) {
           <button
             type="button"
             className={button({ variant: "secondary" })}
-            disabled={locked}
+            disabled={locked || partial}
             onClick={() => exportLog(day, "day")}
           >
             Copy day
@@ -433,12 +647,12 @@ export function Ledger({ product }: { product?: Product | null }) {
           <button
             type="button"
             className={button({ variant: "secondary" })}
-            disabled={locked}
+            disabled={locked || partial}
             onClick={() => exportLog(day, "additions")}
           >
             Copy new entries
           </button>
-          {(offlineCopy || pending) && (
+          {(offlineCopy || pending || partial) && (
             <button
               type="button"
               className={button({ variant: "secondary" })}
@@ -562,6 +776,10 @@ export function Ledger({ product }: { product?: Product | null }) {
         )}
         {imported && (
           <p>
+            {imported.proposedFor !== undefined &&
+              !imported.manualBarcode &&
+              imported.proposedFor > 0 &&
+              "Logging this label replaces the saved product. "}
             {corrected ? "Manual correction" : provider} · {imported.code}
             {imported.nutrition.label && (
               <> · Package serving {imported.nutrition.label}</>
@@ -664,12 +882,17 @@ export function Ledger({ product }: { product?: Product | null }) {
   function renderDay(day: Day) {
     return (
       <section className={card()}>
-        <strong>Daily totals</strong>
+        <strong>{partial ? "Partial daily totals" : "Daily totals"}</strong>
+        {cachedAt && cachedAt > 0 && (
+          <small>
+            Cached day · last refreshed {new Date(cachedAt).toLocaleString()}
+          </small>
+        )}
         <DailyTotals
           totals={day.totals}
           editing={editingTargets}
           onEditing={setEditingTargets}
-          disabled={locked || editing}
+          disabled={locked || editing || offline || Boolean(cachedAt)}
         />
         {renderExport(day)}
         {day.entries.map((entry) => (
@@ -705,7 +928,10 @@ export function Ledger({ product }: { product?: Product | null }) {
               />
             ) : (
               !editing &&
-              !editId && (
+              !editId &&
+              !offline &&
+              !cachedAt &&
+              !jobs.some((j) => j.entry.id === entry.id) && (
                 <div className="entry-actions">
                   <button
                     type="button"
@@ -888,7 +1114,14 @@ export function Ledger({ product }: { product?: Product | null }) {
         </button>
       </div>
       {renderStatus()}
-      {day?.date === date && renderDay(day)}
+      <Outbox
+        jobs={jobs}
+        disabled={locked}
+        retry={() => sync(true)}
+        reload={reload}
+      />
+      {cachedAt === -1 && !day && <p>Day unavailable. Totals unknown.</p>}
+      {day?.date === date && renderDay(withPending(day, jobs))}
       {!editId && !editing && (
         <>
           <div className="row actions">
@@ -907,8 +1140,19 @@ export function Ledger({ product }: { product?: Product | null }) {
               Refresh
             </button>
           </div>
-          {day?.date === date && (
-            <Recents day={day} disabled={locked} repeat={repeat} />
+          {(day?.date === date || cachedAt === -1) && (
+            <Recents
+              day={
+                day ?? {
+                  date,
+                  entries: [],
+                  revision: 0,
+                  totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 },
+                }
+              }
+              disabled={locked}
+              repeat={repeat}
+            />
           )}
         </>
       )}

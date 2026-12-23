@@ -26,10 +26,59 @@ as your portion. If the serving is unknown, choose your own portion. Missing
 values stay blank. If units conflict or are unclear, choose the correct unit
 from the package before logging.
 
+With `USDA_API_KEY` set, the server tries USDA Branded Foods when Open Food
+Facts has no match, is unavailable or lacks a usable basis or any of the four
+required nutrient values. Both the search result and the detail record must
+match the normalized barcode. If several records match, compare their serving
+sizes and nutrients with your package and choose one. MacroScan keeps each
+record separate. You can still complete a partial label manually.
+
 A scan never saves food automatically. Choose **I checked the package label**
 only after comparing it. Editing nutrition values marks the entry as a manual
 correction and retains the source barcode. Adjusting the portion keeps the
 original source. A second scan asks before replacing an edited form.
+
+## Reuse a saved product
+
+MacroScan saves complete matches in SQLite. Equivalent UPC and EAN scans share
+one product. Generic USDA foods use the FoodData Central ID. Each device
+checks the host for the latest version on lookup. A saved match avoids a
+request to either food provider. A miss or outage is never cached. If a
+provider fails during a lookup, a match is saved only when you log it.
+
+For an unknown package, choose **Enter label for** the scanned number, fill
+in the label and log a portion. Logging also saves a selected match, correction
+or confirmation. Other devices get it on their next lookup. Earlier entries
+keep their original facts. If another device changed the product first,
+look it up again to compare the labels before submitting.
+
+Use **Refresh product** to request fresh catalog data. Compare the saved and
+proposed values, then select a label. Only logging the replacement changes
+the saved product. Undoing a log removes the entry and keeps the product.
+
+## Log offline
+
+Open MacroScan online over HTTPS or localhost first. On iPhone, use
+**Add to Home Screen** and open that copy online. Look up the labels and
+visit the days you want available there. Each browser keeps its own data.
+The service worker saves the app and barcode decoder. IndexedDB stores
+labels, days, Recents and pending additions.
+
+When disconnected, scan a saved barcode, repeat a recent portion or use
+**Manual food**. Keep the saved label facts and confirmation unchanged.
+Product changes, edits, undo and targets need a connection. A cached day
+shows its last refresh time and partial totals. An unseen day has unknown
+totals. Use **Copy partial day** while additions are pending.
+
+Keep the app open when reconnecting, reopen it or tap **Retry save**.
+Each retry uses the original entry ID, date and receipt key. Cancel an
+unsent entry directly. If delivery is uncertain, retry to check the receipt
+before undoing a repeat. Review rejected drafts and re-enter them with
+current facts. After a host restore, compare earlier drafts against the
+restored ledger before discarding them.
+
+**Clearing site data can erase unsent entries.** Device copies are outside
+the host backup. Wait for the pending list to clear before switching devices.
 
 ## Log a portion
 
@@ -62,10 +111,11 @@ The host needs a [FoodData Central API key](https://fdc.nal.usda.gov/api-guide/)
 Set `USDA_API_KEY` in the server process environment and restart the service.
 Keep the key out of Git and client builds. Without it, packaged search,
 barcode lookup and manual entry still work. Submitted generic searches and
-selected food IDs go to USDA. FoodData Central data are public domain (CC0).
+selected food IDs go to USDA. Branded fallback sends equivalent barcode
+forms and exact-match food IDs to USDA. FoodData Central data are public domain (CC0).
 
-Use this version or newer to restore backups containing USDA foods.
-Earlier recovery commands only recognize barcode-based catalog references.
+Use this version or newer to restore backups containing branded USDA foods.
+Their snapshots include the normalized barcode as well as the USDA food ID.
 
 ## Repeat a portion
 
@@ -109,7 +159,7 @@ Changing it leaves food history and **Copy day** exports unchanged. Tap
 the saved values beside your draft. **Cancel** keeps the saved values.
 **Replace targets** saves your entire draft, including any blank fields.
 
-Logging, editing and saving targets require a connection to the server.
+Editing saved entries and saving targets require a connection to the server.
 Replacing a food and deleting arbitrary entries are still planned.
 
 ## Copy food logs into chat
@@ -154,10 +204,11 @@ database location. Anyone who can reach this service can read and change
 entries, so restrict access before sharing the URL.
 
 When opening an older ledger, the server creates a private backup alongside
-it before migrating to version 4. A version 3 ledger gets a `.v3-<uuid>.db`
-backup. The same naming convention applies to versions 1 and 2. SQLite
+it before migrating to version 5. A version 4 ledger gets a `.v4-<uuid>.db`
+backup. The same naming convention applies to versions 1 through 3. SQLite
 retains entries, edits and deletion receipts and records each change to
-daily targets separately. Older builds cannot open version 4. Rolling back
+daily targets separately. The product cache starts empty and fills on lookup.
+Older builds cannot open version 5. Rolling back
 to the backup would omit all subsequent writes.
 
 Open [the local preview](http://127.0.0.1:3001). Use this exact origin. Try
@@ -166,7 +217,7 @@ client changes and restart after server changes.
 
 The browser downloads the bundled ZXing reader on first scan. Camera frames stay
 on the device. The server sends barcode candidates to
-[Open Food Facts](https://world.openfoodfacts.org/) for lookup. Product data
+[Open Food Facts](https://world.openfoodfacts.org/) for lookup and to USDA for optional branded fallback. Product data
 comes from Open Food Facts contributors under the
 [Open Database License](https://world.openfoodfacts.org/data).
 

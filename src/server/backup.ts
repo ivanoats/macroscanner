@@ -73,6 +73,7 @@ function saveBundle(
   const { folder, file } = stage(directory, ".building-");
   try {
     rebuild(file, archive);
+    if (!archive.rows.products) archive = snapshotLedger(file);
     rmSync(`${file}.guard.db`, { force: true });
     const options = { mode: 0o600, flag: "wx", flush: true };
     writeFileSync(

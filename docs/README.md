@@ -7,7 +7,7 @@ behind the current boundaries.
 
 ## C4 level 1. System context
 
-The owner identifies a package, reads its label and logs a portion. Packaged search sends a name or barcode to Open Food Facts. Generic search sends a name and selected food ID to USDA when configured. A manual entry needs no external lookup.
+The owner identifies a package, reads its label and logs a portion. Packaged search sends a name or barcode to Open Food Facts. With a server key, a missing, unavailable or incomplete barcode result triggers an exact barcode search in USDA Branded Foods. Generic search sends a name and selected food ID to USDA when configured. A manual entry needs no external lookup.
 The owner controls where a copied table goes.
 
 ```mermaid
@@ -24,11 +24,11 @@ C4Context
   System(app, "MacroScan", "Identifies packages and records portions")
   System_Ext(network, "Tailscale", "Private access and split DNS")
   System_Ext(off, "Open Food Facts", "Public product catalog")
-  System_Ext(usda, "USDA FoodData Central", "Optional generic food data")
+  System_Ext(usda, "USDA FoodData Central", "Generic and branded food data")
   Rel(owner, app, "Logs food")
   Rel(owner, chat, "Pastes")
   Rel(app, off, "Looks up products")
-  Rel(app, usda, "Looks up generic foods")
+  Rel(app, usda, "Generic search and barcode fallback")
   Rel(app, network, "VPN")
   UpdateLayoutConfig($c4ShapeInRow="2")
 ```
@@ -52,12 +52,14 @@ C4Container
   Container(web, "Browser", "React and ZXing WASM", "Scan and preview")
   Container(serve, "Private listener", "Tailscale Serve", "Forwards TCP")
   Container(proxy, "HTTPS proxy", "Caddy", "TLS and origin checks")
-  ContainerDb(db, "Ledger", "SQLite", "Entries and retry receipts")
+  ContainerDb(device, "Device cache", "IndexedDB", "Labels, days, Recents and pending additions")
+  ContainerDb(db, "Ledger", "SQLite", "Product revisions, entries and receipts")
   Container(recovery, "Host recovery", "Node.js CLI", "Daily backup and offline restore")
   ContainerDb(bundle, "Private backup", "SQLite and JSON", "Verified snapshots")
   Container(server, "App server", "Node.js and Hono", "Assets and API")
   System_Ext(off, "Open Food Facts", "Product and nutrients")
-  System_Ext(usda, "USDA FoodData Central", "Optional generic food data")
+  System_Ext(usda, "USDA FoodData Central", "Generic and branded food data")
+  Rel(web, device, "Cache views and queue additions")
   Rel(web, serve, "HTTPS")
   Rel(serve, proxy, "Raw TCP")
   Rel(proxy, server, "Loopback HTTP")
@@ -136,11 +138,18 @@ C4Component
   Component(codes, "Barcode rules", "domain/barcode.ts", "GTIN aliases")
   Component(routes, "HTTP adapter", "server/app.ts", "Request checks")
   Component(provider, "Catalog adapter", "adapters/off.ts", "Maps label data")
+  Component(fdc, "USDA adapter", "adapters/usda.ts and branded.ts", "Generic foods and exact barcode matches")
+  System_Ext(usda, "USDA FoodData Central")
+  Rel(routes, fdc, "Generic lookup or branded fallback")
+  Rel(fdc, usda, "HTTPS with server key")
+  Component(products, "Product revisions", "server/products.ts", "Look up and append labels")
   Component(store, "Ledger store", "server/ledger.ts", "Save and read")
   System_Ext(off, "Open Food Facts")
   ContainerDb(db, "Ledger", "SQLite")
   Component(domain, "Nutrition rules", "domain/ledger.ts", "Portions")
   Rel(proxy, routes, "HTTP")
+  Rel(routes, products, "Check before catalog requests")
+  Rel(products, db, "SQL")
   Rel(routes, codes, "Validate")
   Rel(routes, provider, "Lookup")
   Rel(routes, store, "Save or read")
@@ -153,16 +162,23 @@ C4Component
 ## How a retry works
 
 A lost response can make a successful save look like a failure. The browser
-retains the pending request while the tab stays open. On a retry the server
-checks the stored request before returning the original snapshot.
+saves the request and snapshot in IndexedDB before sending a cached portion,
+manual food or repeat. Pending additions survive a reload. A retry uses
+the original mutation key and entry ID so the server can return the original
+receipt. Product changes, edits, undo and target updates still require the
+original tab for retries. A restore separates older drafts for manual review.
 
 ```mermaid
 sequenceDiagram
   actor Owner
   participant UI as Browser
+  participant Local as IndexedDB
   participant API as Hono
   participant DB as SQLite
-  Owner->>UI: Log item
+  Owner->>UI: Log a cached food
+  UI->>Local: Persist snapshot and request
+  Local-->>UI: Committed locally
+  Note over UI,Local: Wait for connectivity if offline
   UI->>API: PUT /api/entries/{id} with mutation key
   API->>API: Validate label and resolve portion
   API->>DB: Insert entry and receipt in one row
@@ -174,6 +190,7 @@ sequenceDiagram
     DB-->>API: Original request and snapshot if present
     API-->>UI: Same snapshot or 409 on conflict
   end
+  UI->>Local: Remove acknowledged addition or flag rejection
   UI->>API: GET /api/days/{date} after success
   API-->>UI: Entries and totals for the selected local date
 ```
@@ -184,6 +201,9 @@ sequenceDiagram
   serving calculations, totals and Markdown export.
 - [UI use cases](../src/ui/Ledger.tsx) handle entry, preview, retry and copying.
   The [scanner](../src/adapters/scanner.ts) owns the camera stream.
+- [Device storage](../src/storage/offline.ts) keeps day snapshots, Recents
+  and additions. The [service worker](../scripts/worker.js) caches only
+  static assets listed by the production build.
 - [HTTP routes](../src/server/app.ts) coordinate the catalog adapter and
   [SQLite store](../src/server/ledger.ts). The store currently combines
   persistence with the save and read use cases.

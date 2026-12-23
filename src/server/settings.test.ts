@@ -107,7 +107,7 @@ it("upgrades v3 once, preserves the ledger and shares targets across connections
     const day = original.day(food.date);
     original.close();
     const previous = new DatabaseSync(path);
-    previous.exec("DROP TABLE settings; PRAGMA user_version=3;");
+    previous.exec("DROP TABLE products; DROP TABLE settings; PRAGMA user_version=3;");
     previous.close();
 
     const first = openLedger(path);

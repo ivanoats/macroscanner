@@ -3,9 +3,35 @@ import { createApp } from "../src/server/app.ts";
 import { openLedger } from "../src/server/ledger.ts";
 
 // Exercise the production parser and provenance checks without external I/O.
-const fixture: typeof fetch = (url) => {
+const fixture: typeof fetch = (url, init) => {
   const endpoint = new URL(url instanceof Request ? url.url : url);
   if (endpoint.hostname === "api.nal.usda.gov") {
+    const packaged = {
+      dataType: "Branded",
+      gtinUpc: "041303001233",
+      brandName: "Example",
+      servingSize: 30,
+      servingSizeUnit: "g",
+      labelNutrients: {
+        calories: { value: 120 },
+        fat: { value: 0 },
+        protein: { value: 3 },
+        carbohydrates: { value: 27 },
+      },
+    };
+    const choices = [
+      { ...packaged, fdcId: 501, description: "Plain crackers" },
+      { ...packaged, fdcId: 502, description: "Herb crackers" },
+    ];
+    if (
+      endpoint.pathname.endsWith("/foods/search") &&
+      JSON.parse(String(init?.body)).dataType.includes("Branded")
+    )
+      return Promise.resolve(Response.json({ foods: choices }));
+    const selected = choices.find((choice) =>
+      endpoint.pathname.endsWith(`/food/${choice.fdcId}`),
+    );
+    if (selected) return Promise.resolve(Response.json(selected));
     const item = {
       fdcId: 2709224,
       description: "Banana, raw",

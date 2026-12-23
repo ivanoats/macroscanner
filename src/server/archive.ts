@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { cachedProduct } from "../domain/product.ts";
 import { openLedger } from "./ledger.ts";
 import {
   daySchema,
@@ -17,6 +18,15 @@ import {
 const receipt = { mutation_key: z.uuid(), request: z.string() };
 const snapshot = { ...receipt, day: daySchema, snapshot: z.string() };
 const rowsSchema = z.strictObject({
+  products: z
+    .array(
+      z.strictObject({
+        identity: z.string(),
+        revision: z.int().positive(),
+        snapshot: z.string(),
+      }),
+    )
+    .optional(),
   entries: z.array(z.strictObject({ id: z.uuid(), ...snapshot })),
   edits: z.array(
     z.strictObject({
@@ -44,10 +54,12 @@ function readRows(db: DatabaseSync) {
     )
     .all()
     .map((row) => row.name);
-  if (
-    db.prepare("PRAGMA user_version").get()?.user_version !== 4 ||
-    !isDeepStrictEqual(tables, ["deletions", "edits", "entries", "settings"])
-  )
+  const version = db.prepare("PRAGMA user_version").get()?.user_version;
+  const expected =
+    version === 5
+      ? ["deletions", "edits", "entries", "products", "settings"]
+      : ["deletions", "edits", "entries", "settings"];
+  if ((version !== 4 && version !== 5) || !isDeepStrictEqual(tables, expected))
     throw new Error("Unsupported ledger schema");
   if (
     db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
@@ -55,6 +67,13 @@ function readRows(db: DatabaseSync) {
   )
     throw new Error("Ledger integrity check failed");
   return rowsSchema.parse({
+    ...(version === 5
+      ? {
+          products: db
+            .prepare("SELECT * FROM products ORDER BY identity,revision")
+            .all(),
+        }
+      : {}),
     entries: db.prepare("SELECT * FROM entries ORDER BY rowid").all(),
     edits: db.prepare("SELECT * FROM edits ORDER BY entry_id,revision").all(),
     deletions: db.prepare("SELECT * FROM deletions ORDER BY rowid").all(),
@@ -80,9 +99,10 @@ function describe(rows: Rows) {
   );
   return {
     format: "macroscan",
-    version: 1,
-    schema: 4,
+    version: rows.products ? 2 : 1,
+    schema: rows.products ? 5 : 4,
     counts: {
+      ...(rows.products ? { productRevisions: rows.products.length } : {}),
       entries: rows.entries.length,
       edits: rows.edits.length,
       deletions: rows.deletions.length,
@@ -170,6 +190,12 @@ function replayEntries(ledger: ReturnType<typeof openLedger>, rows: Rows) {
 }
 
 function replay(ledger: ReturnType<typeof openLedger>, rows: Rows) {
+  for (const row of rows.products ?? []) {
+    const product = cachedProduct(JSON.parse(row.snapshot), row.identity);
+    if (!product || product.cache?.revision !== row.revision)
+      throw new Error("Invalid cached product");
+    ledger.cache.append(row.identity, product);
+  }
   replayEntries(ledger, rows);
   for (const row of rows.deletions) {
     if (!ledger.undo(receiptInput(undoSchema, row.request)))
@@ -206,6 +232,11 @@ export function rebuild(
   } finally {
     ledger.close();
   }
-  if (!isDeepStrictEqual(snapshotLedger(path), archive))
+  const restored = snapshotLedger(path);
+  if (!archive.rows.products && !restored.rows.products?.length) {
+    delete restored.rows.products;
+    restored.manifest = describe(restored.rows);
+  }
+  if (!isDeepStrictEqual(restored, archive))
     throw new Error("Restored ledger differs from archive");
 }

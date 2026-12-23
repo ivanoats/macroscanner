@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { catalogBarcode } from "./barcode.ts";
 
 // Skip Zod's dynamic-code probe before building schemas under the browser CSP.
 if (typeof window !== "undefined") z.config({ jitless: true });
@@ -93,9 +94,25 @@ export const writeSchema = z.strictObject({
     .strictObject({
       code: z.string().regex(/^(?:[0-9]{8}|[0-9]{12,13}|fdc:[1-9]\d{0,14})$/),
       capturedAt: z.iso.datetime(),
+      gtin14: z
+        .string()
+        .regex(/^\d{14}$/)
+        .optional(),
       corrected: z.boolean(),
+      revision: z.int().nonnegative().optional(),
+      manualBarcode: z.literal(true).optional(),
       reference: z.enum(["serving", "per100"]),
     })
+    .refine(
+      ({ code, manualBarcode, corrected }) =>
+        !manualBarcode || (corrected && !code.startsWith("fdc:")),
+    )
+    .refine(
+      ({ code, gtin14 }) =>
+        !gtin14 ||
+        (code.startsWith("fdc:") &&
+          catalogBarcode(gtin14.slice(1))?.gtin14 === gtin14),
+    )
     .optional(),
 });
 export const repeatSchema = writeSchema
@@ -176,6 +193,8 @@ export function createEntry(w: Write, matchesCatalog = false) {
         ...(w.catalog
           ? {
               externalRef: w.catalog.code,
+              ...(w.catalog.manualBarcode ? { manualBarcode: true } : {}),
+              ...(w.catalog.gtin14 ? { gtin14: w.catalog.gtin14 } : {}),
               lookupAt: w.catalog.capturedAt,
               reference: w.catalog.reference,
             }
@@ -255,6 +274,7 @@ export function portionText({ resolved }: Pick<Entry, "resolved">) {
 }
 export function sourceName(entry: Entry) {
   const provenance = entry.snapshot.provenance;
+  if (provenance.manualBarcode) return "Manual";
   if (provenance.source === "usda") return "USDA FoodData Central";
   if (provenance.externalRef?.startsWith("fdc:"))
     return "Manual (edited from USDA)";

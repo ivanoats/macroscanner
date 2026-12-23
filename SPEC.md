@@ -153,7 +153,7 @@ Expand UPC-E to UPC-A before checking the expanded GTIN and padding. Left-pad va
 
 Check the device cache, then SQLite, then OFF, then USDA when configured and needed. Revalidate cached revisions against the host when online. A valid local hit needs no external request. Provide an explicit Refresh action. Coalesce simultaneous requests for the same key.
 
-Return a typed outcome of `found`, `not_found`, `incomplete`, `invalid` or `unavailable`. Preserve per-provider diagnostics without secrets. Timeouts, rate limits and server errors are retryable. Respect Retry-After and bound request duration. Report a definitive miss only when every queried provider reports a miss. Preserve partial fields for review without silently combining providers. Offer manual entry on every unsuccessful path.
+Return a typed outcome of `found`, `choices` for multiple records requiring selection, `not_found`, `incomplete`, `invalid` or `unavailable`. Preserve per-provider diagnostics without secrets. Timeouts, rate limits and server errors are retryable. Respect Retry-After and bound request duration. Report a definitive miss only when every queried provider reports a miss. Preserve partial fields for review without silently combining providers. Offer manual entry on every unsuccessful path.
 
 **Open Food Facts.** Request `GET https://world.openfoodfacts.org/api/v2/product/{code}.json` server-side with a descriptive application/version and contact User-Agent. Request code, product name, brands, serving text, quantity and units, nutrition basis, nutriments and modification time. Check HTTP status and payload. A 200 with `status: 0` is a miss. Require `status: 1`, matching identity and usable product data for a hit.
 
@@ -166,9 +166,19 @@ values blank and use USDA gram weights for selectable household measures.
 Store the FDC ID as `fdc:<id>` independently of barcode identity. Preserve
 attribution across corrections, edits, repeat, export and recovery.
 
-**USDA branded fallback.** With `USDA_API_KEY` configured, search `https://api.nal.usda.gov/fdc/v1/foods/search` for branded foods. Check multiple candidates for an exact normalized `gtinUpc` match. Fetch details by `fdcId` as needed. Require a known basis and matching units. Map nutrient IDs 1008, 1003, 1005 and 1004 to kcal, protein, carbs and fat respectively. Distinguish per-serving label values from normalized values. Save the FDC ID. Ask the user to resolve conflicting matches.
+**USDA branded fallback.** With `USDA_API_KEY` configured, search `https://api.nal.usda.gov/fdc/v1/foods/search` for branded foods. Check multiple candidates for an exact normalized `gtinUpc` match. Fetch details by `fdcId` as needed. Require a known basis and matching units. Map nutrient IDs 1008, 1003, 1005 and 1004 to kcal, protein, carbs and fat respectively. Distinguish per-serving label values from normalized values. Save the FDC ID and normalized GTIN separately. Ask the user to resolve conflicting matches.
 
 Keep provider-specific field names in `src/adapters/`. Include provider credits and applicable data license information in About and project documentation.
+
+### Product cache
+
+The current implementation uses canonical GTINs for packages and FDC IDs
+for generic foods. A complete first match creates revision 1. A selected
+candidate, correction, confirmation or new manual barcode label is committed
+alongside the entry using its expected product revision. Revision zero means
+no saved match. Stale writes return HTTP 409 without adding an entry. A
+refresh never changes a saved product on its own. Prior entries retain their
+own snapshots. The standalone product editing route remains planned.
 
 ## Runtime and persistence
 
@@ -181,8 +191,8 @@ Use `./data/macro-scan.db` on local disk. Enable foreign keys, use parameterized
 | Route | Contract |
 | --- | --- |
 | POST /api/search | Search Open Food Facts by default or USDA generic foods with source usda. Require selection before lookup. |
-| POST /api/lookup | Validate barcode digits and format or a generic FDC reference. Return a typed lookup outcome |
-| PUT /api/products/{id} | Create, correct or confirm a product and its aliases atomically |
+| POST /api/lookup | Validate a barcode or generic FDC reference. Return the saved revision by default. With `refresh: true`, compare new candidates with the saved product. |
+| PUT /api/products/{id} (planned) | Create, correct or confirm a product and its aliases atomically |
 | GET /api/days/{date} | Return active entries, totals and a day revision |
 | GET /api/recent | Return recent distinct foods and last portions |
 | PUT /api/entries/{id} | Create, edit or restore an entry from a specific revision |
@@ -206,8 +216,8 @@ Provide a host-side daily consistent SQLite backup and versioned JSON export/imp
 
 Restore into a temporary database. Validate schema version, integrity, references, counts and daily totals before replacing the live file. Require explicit confirmation and a rollback copy. Stop writes during the swap. Invalidate stale device caches after restore and require review of outstanding mutations before replay.
 
-The [host recovery commands](docs/recovery.md) use archive format 1 for
-ledger schema 4. The server returns `X-MacroScan-Generation` on API responses.
+The [host recovery commands](docs/recovery.md) write archive format 2 for
+ledger schema 5 and accept format 1 / schema 4 backups. The server returns `X-MacroScan-Generation` on API responses.
 After a restore, clients must send the current generation on ledger writes.
 A stale generation returns HTTP 412. Pause the old tab, review pending changes
 and reload before resuming. Keep Markdown copy history separate per generation.

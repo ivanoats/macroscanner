@@ -167,7 +167,7 @@ it("rejects damaged data, version changes and altered totals before replacement"
   const before = readFileSync(live);
   const original = snapshotLedger(live);
   for (const archive of [
-    { ...original, manifest: { ...original.manifest, version: 2 } },
+    { ...original, manifest: { ...original.manifest, version: 99 } },
     { ...original, manifest: { ...original.manifest, days: {} } },
     { ...original, rows: { ...original.rows, settings: [] } },
     { ...original, rows: { ...original.rows, deletions: [] } },
@@ -333,45 +333,50 @@ it("requires exclusive access even for clients without a guard lock", () => {
   expect(() => backup(live, store)).toThrow(/not a database/);
 });
 
-it("restores USDA provenance and keeps manual corrections distinct", () => {
-  const saved = {
-    ...input,
-    catalog: {
-      code: "fdc:172187",
-      capturedAt: input.capturedAt,
-      corrected: false,
-      reference: "per100" as const,
-    },
-    label: {
-      ...input.label,
-      name: "Egg, whole, cooked, scrambled",
-      confirmed: false,
-      amount: 100,
-    },
-  };
-  const ledger = openLedger(live);
-  try {
-    ledger.save(saved, true);
-    ledger.save(
-      { ...saved, ...base(), catalog: { ...saved.catalog, corrected: true } },
-      true,
-    );
-  } finally {
-    ledger.close();
-  }
-  const destination = join(root, "food.db");
-  restore(destination, join(backup(live, store), "ledger.json"), true);
-  const restored = openLedger(destination);
-  try {
-    const day = restored.day(date);
-    expect(day.entries[0].snapshot.provenance).toMatchObject({
-      source: "usda",
-      externalRef: "fdc:172187",
-      verification: "unverified",
-    });
-    expect(markdown(day)).toContain("USDA FoodData Central, unverified");
-    expect(markdown(day)).toContain("Manual (edited from USDA)");
-  } finally {
-    restored.close();
-  }
-});
+it.each([undefined, "00041303001233"])(
+  "restores USDA provenance and keeps manual corrections distinct (GTIN %s)",
+  (gtin14) => {
+    const saved = {
+      ...input,
+      catalog: {
+        code: "fdc:172187",
+        ...(gtin14 ? { gtin14 } : {}),
+        capturedAt: input.capturedAt,
+        corrected: false,
+        reference: "per100" as const,
+      },
+      label: {
+        ...input.label,
+        name: "Egg, whole, cooked, scrambled",
+        confirmed: false,
+        amount: 100,
+      },
+    };
+    const ledger = openLedger(live);
+    try {
+      ledger.save(saved, true);
+      ledger.save(
+        { ...saved, ...base(), catalog: { ...saved.catalog, corrected: true } },
+        true,
+      );
+    } finally {
+      ledger.close();
+    }
+    const destination = join(root, "food.db");
+    restore(destination, join(backup(live, store), "ledger.json"), true);
+    const restored = openLedger(destination);
+    try {
+      const day = restored.day(date);
+      expect(day.entries[0].snapshot.provenance).toMatchObject({
+        source: "usda",
+        externalRef: "fdc:172187",
+        ...(gtin14 ? { gtin14 } : {}),
+        verification: "unverified",
+      });
+      expect(markdown(day)).toContain("USDA FoodData Central, unverified");
+      expect(markdown(day)).toContain("Manual (edited from USDA)");
+    } finally {
+      restored.close();
+    }
+  },
+);
