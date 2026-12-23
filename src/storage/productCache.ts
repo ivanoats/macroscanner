@@ -13,7 +13,7 @@ function access(
     request.onupgradeneeded = () =>
       request.result.createObjectStore("products");
     request.onerror = () => reject(request.error);
-    request.onblocked = () => resolve(undefined);
+    request.onblocked = () => reject(new Error("Storage blocked"));
     request.onsuccess = () => {
       const db = request.result;
       try {

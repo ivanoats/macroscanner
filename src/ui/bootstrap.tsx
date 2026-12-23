@@ -8,6 +8,6 @@ if (!root) throw new Error("Missing app root");
 createRoot(root).render(<App />);
 
 if (import.meta.env.PROD && "serviceWorker" in navigator)
-  void navigator.serviceWorker.register("/sw.js").catch(() => {
+  navigator.serviceWorker.register("/sw.js").catch(() => {
     console.warn("Offline startup unavailable");
   });

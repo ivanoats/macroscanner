@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { button, card } from "../../styled-system/recipes";
 import { summary, portionText } from "../domain/ledger.ts";
 import { historyNamespace, canSync } from "./ledgerFetch.ts";
@@ -42,6 +43,7 @@ export function Outbox({
   retry: () => void;
   reload: () => Promise<void>;
 }) {
+  const [reviewed, setReviewed] = useState<string | null>(null);
   if (!jobs.length) return null;
   const active = jobs.some(
     (j) => j.scope === historyNamespace() && j.state !== "rejected",
@@ -73,19 +75,19 @@ export function Outbox({
                 className={button({ variant: "secondary" })}
                 disabled={disabled}
                 onClick={async () => {
-                  if (
-                    old &&
-                    !window.confirm(
-                      "Discard this pre-restore draft after checking the restored ledger?",
-                    )
-                  )
+                  if (old && reviewed !== write.key) {
+                    setReviewed(write.key);
                     return;
+                  }
+                  setReviewed(null);
                   await transition(write.key, old ? "dismiss" : "cancel");
                   await reload();
                 }}
               >
                 {old
-                  ? "Discard reviewed draft"
+                  ? reviewed === write.key
+                    ? "Confirm discard"
+                    : "Discard reviewed draft"
                   : state === "rejected"
                     ? "Remove draft"
                     : "Cancel unsent entry"}

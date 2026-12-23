@@ -166,7 +166,7 @@ export function Ledger({
   const [day, setDay] = useState<Day>();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [offline, setOffline] = useState(navigator.onLine === false);
-  const [cachedAt, setCachedAt] = useState<number>();
+  const [cachedAt, setCachedAt] = useState<number | null>(null);
   const partial =
     offline ||
     Boolean(cachedAt) ||
@@ -248,28 +248,32 @@ export function Ledger({
     handledProduct.current = product;
     if (!editing || form === initial.current) loadProduct(product);
   }, [product, locked, editing, form]);
-  const baseGrams = imported?.portions
-    ? (portionGrams ?? 100)
-    : (imported?.nutrition.suggestedAmount ?? 100);
-  const referenceAmount =
-    imported?.nutrition.reference === "per100" &&
-    form.unit === initial.current.unit &&
-    (form.amount === initial.current.amount || portionGrams !== null)
-      ? baseGrams
-      : undefined;
-  const usda = imported?.code.startsWith("fdc:");
-  const generic = usda && !imported?.gtin14;
-  const provider =
-    imported?.cache?.manual || imported?.manualBarcode
-      ? "Manual label"
-      : usda
-        ? "USDA FoodData Central"
-        : "Open Food Facts";
-  const corrected =
-    imported &&
-    (
-      ["name", "amount", "unit", "kcal", "protein", "carbs", "fat"] as const
-    ).some((k) => form[k] !== initial.current[k]);
+  function describeLabel() {
+    const baseGrams = imported?.portions
+      ? (portionGrams ?? 100)
+      : (imported?.nutrition.suggestedAmount ?? 100);
+    const referenceAmount =
+      imported?.nutrition.reference === "per100" &&
+      form.unit === initial.current.unit &&
+      (form.amount === initial.current.amount || portionGrams !== null)
+        ? baseGrams
+        : undefined;
+    const usda = imported?.code.startsWith("fdc:");
+    const generic = usda && !imported?.gtin14;
+    const provider =
+      imported?.cache?.manual || imported?.manualBarcode
+        ? "Manual label"
+        : usda
+          ? "USDA FoodData Central"
+          : "Open Food Facts";
+    const corrected =
+      imported &&
+      (
+        ["name", "amount", "unit", "kcal", "protein", "carbs", "fat"] as const
+      ).some((k) => form[k] !== initial.current[k]);
+    return { generic, provider, referenceAmount, corrected };
+  }
+  const { generic, provider, referenceAmount, corrected } = describeLabel();
   const label = labelSchema.safeParse({
     ...form,
     ...Object.fromEntries(
@@ -312,7 +316,7 @@ export function Ledger({
           completion.current = null;
         }
         setFinishing(false);
-        setCachedAt(undefined);
+        setCachedAt(null);
         setDay(fresh);
         return fresh;
       }
@@ -337,7 +341,7 @@ export function Ledger({
   async function reload() {
     setJobs(await listJobs());
   }
-  const syncRef = useRef<() => void>(() => {});
+  const syncRef = useRef(sync);
   async function sync(manual = false) {
     if (saving.current || locked) return;
     saving.current = true;
@@ -364,7 +368,7 @@ export function Ledger({
       setBusy(false);
     }
   }
-  syncRef.current = () => void sync();
+  syncRef.current = sync;
   useEffect(() => {
     function connectivity() {
       setOffline(navigator.onLine === false);
@@ -448,6 +452,84 @@ export function Ledger({
         : "Check the label and date.",
     );
   }
+  async function stageAddition(write: EntryMutation, source?: Entry) {
+    if (("repeatOf" in write || "label" in write) && !pending) {
+      const eligible =
+        "repeatOf" in write ||
+        !write.catalog ||
+        (imported?.cache &&
+          !corrected &&
+          imported.cache.confirmed === write.label.confirmed);
+      if (eligible && typeof indexedDB !== "undefined") {
+        try {
+          await enqueue(snapshot(write, source));
+          return true;
+        } catch {
+          if (navigator.onLine === false || !canSync()) {
+            setPending(null);
+            setError("Device storage unavailable. Reconnect to save.");
+            return null;
+          }
+        }
+      } else if (navigator.onLine === false || !canSync()) {
+        setPending(null);
+        setError("Reconnect to save product changes.");
+        return null;
+      }
+    }
+    return false;
+  }
+  async function finishResponse(write: EntryMutation, response: Response) {
+    if ("quantity" in write && (response.ok || response.status === 409)) {
+      await finishUndo(response);
+      return;
+    }
+    if (
+      response.status === 409 &&
+      "label" in write &&
+      (
+        await response
+          .clone()
+          .json()
+          .catch(() => null)
+      )?.status === "product_conflict"
+    ) {
+      setPending(null);
+      setError(
+        "This product changed on another device. Look it up again and review the saved label before logging.",
+      );
+      return;
+    }
+    if ([400, 404, 409, 422].includes(response.status)) {
+      await rejectWrite(write, response.status);
+      return;
+    }
+    if (!response.ok) throw Error();
+    if ("label" in write && write.catalog?.revision !== undefined) {
+      const result = await response.json().catch(() => null);
+      if (result?.product) {
+        rememberProduct(result.product);
+        if (onProductSaved && imported && product === imported) {
+          // Keep the saved revision for reuse without reopening the form.
+          handledProduct.current = result.product;
+          onProductSaved(imported, result.product);
+        }
+      }
+    }
+    setPending(null);
+    setEditing(false);
+    setForm(blank);
+    clearImport();
+    const fresh = await refresh(date);
+    if (!fresh) return;
+    if (!("date" in write)) {
+      setNotice("Repeat undone.");
+    } else if (!fresh.entries.some((entry) => entry.id === write.id)) {
+      setNotice("This entry was saved and later removed.");
+    } else if ("repeatOf" in write) {
+      setNotice("Portion logged.");
+    }
+  }
   async function submit(write: EntryMutation, source?: Entry) {
     if (saving.current) return;
     saving.current = true;
@@ -461,36 +543,14 @@ export function Ledger({
     setError("");
     let staged = false;
     try {
-      if (("repeatOf" in write || "label" in write) && !pending) {
-        const eligible =
-          "repeatOf" in write ||
-          !write.catalog ||
-          (imported?.cache &&
-            !corrected &&
-            imported.cache.confirmed === write.label.confirmed);
-        if (eligible && typeof indexedDB !== "undefined") {
-          try {
-            await enqueue(snapshot(write, source));
-            staged = true;
-          } catch {
-            if (navigator.onLine === false || !canSync()) {
-              setPending(null);
-              setError("Device storage unavailable. Reconnect to save.");
-              return;
-            }
-          }
-          if (staged && (navigator.onLine === false || !canSync()))
-            throw Error();
-          if (staged && !(await transition(write.key, "send"))) {
-            setPending(null);
-            await reload();
-            return;
-          }
-        } else if (navigator.onLine === false || !canSync()) {
-          setPending(null);
-          setError("Reconnect to save product changes.");
-          return;
-        }
+      const queued = await stageAddition(write, source);
+      if (queued === null) return;
+      staged = queued;
+      if (staged && (navigator.onLine === false || !canSync())) throw Error();
+      if (staged && !(await transition(write.key, "send"))) {
+        setPending(null);
+        await reload();
+        return;
       }
       const response = await sendEntry(write);
       if (staged) {
@@ -508,55 +568,7 @@ export function Ledger({
         } else throw Error();
         staged = false;
       }
-      if ("quantity" in write && (response.ok || response.status === 409)) {
-        await finishUndo(response);
-        return;
-      }
-      if (
-        response.status === 409 &&
-        "label" in write &&
-        (
-          await response
-            .clone()
-            .json()
-            .catch(() => null)
-        )?.status === "product_conflict"
-      ) {
-        setPending(null);
-        setError(
-          "This product changed on another device. Look it up again and review the saved label before logging.",
-        );
-        return;
-      }
-      if ([400, 404, 409, 422].includes(response.status)) {
-        await rejectWrite(write, response.status);
-        return;
-      }
-      if (!response.ok) throw Error();
-      if ("label" in write && write.catalog?.revision !== undefined) {
-        const result = await response.json().catch(() => null);
-        if (result?.product) {
-          void rememberProduct(result.product);
-          if (onProductSaved && imported && product === imported) {
-            // Keep the saved revision for reuse without reopening the form.
-            handledProduct.current = result.product;
-            onProductSaved(imported, result.product);
-          }
-        }
-      }
-      setPending(null);
-      setEditing(false);
-      setForm(blank);
-      clearImport();
-      const fresh = await refresh(date);
-      if (!fresh) return;
-      if (!("date" in write)) {
-        setNotice("Repeat undone.");
-      } else if (!fresh.entries.some((entry) => entry.id === write.id)) {
-        setNotice("This entry was saved and later removed.");
-      } else if ("repeatOf" in write) {
-        setNotice("Portion logged.");
-      }
+      await finishResponse(write, response);
     } catch {
       if (staged) {
         setPending(null);
@@ -605,7 +617,7 @@ export function Ledger({
     try {
       const before = readHistory(day.date);
       const fresh = await getDay(day.date);
-      setCachedAt(undefined);
+      setCachedAt(null);
       setDay(fresh);
       setOfflineCopy(false);
       return prepare(fresh, kind, before);
@@ -1099,7 +1111,7 @@ export function Ledger({
       <Outbox
         jobs={jobs}
         disabled={locked}
-        retry={() => void sync(true)}
+        retry={() => sync(true)}
         reload={reload}
       />
       {cachedAt === -1 && !day && <p>Day unavailable. Totals unknown.</p>}

@@ -6,7 +6,7 @@ import { historyNamespace } from "../ui/ledgerFetch.ts";
 
 vi.mock("../ui/ledgerFetch.ts", () => ({ historyNamespace: vi.fn() }));
 const key = "00041303001233";
-const saved: Product = {
+const saved = {
   status: "found",
   name: "Crackers",
   brand: "Example",
@@ -27,7 +27,7 @@ const saved: Product = {
     suggestedAmount: 30,
     conflict: false,
   },
-};
+} satisfies Product;
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.mocked(historyNamespace).mockReturnValue("v1");
@@ -38,7 +38,7 @@ it("does not replace a newer label with a delayed response", async () => {
   const corrected = {
     ...saved,
     name: "Corrected",
-    cache: { ...saved.cache!, revision: 2, confirmed: true, manual: true },
+    cache: { ...saved.cache, revision: 2, confirmed: true, manual: true },
   };
   await rememberProduct(corrected);
   await rememberProduct(saved);
@@ -59,16 +59,16 @@ it("keeps branded and generic USDA references in separate namespaces", async () 
 it("ignores invalid labels and survives unavailable browser storage", async () => {
   await rememberProduct({ ...saved, name: "" });
   expect(await readProduct(key)).toBeUndefined();
-  vi.stubGlobal("indexedDB", undefined);
+  vi.stubGlobal("indexedDB", null);
   await rememberProduct(saved);
   expect(await readProduct(key)).toBeUndefined();
 });
 it("replaces a label from an earlier database even at a lower revision", async () => {
-  await rememberProduct({ ...saved, cache: { ...saved.cache!, revision: 3 } });
+  await rememberProduct({ ...saved, cache: { ...saved.cache, revision: 3 } });
   const fresh = {
     ...saved,
     name: "Fresh database",
-    cache: { ...saved.cache!, id: crypto.randomUUID() },
+    cache: { ...saved.cache, id: crypto.randomUUID() },
   };
   await rememberProduct(fresh);
   expect(await readProduct(key)).toEqual(fresh);

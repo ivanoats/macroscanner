@@ -10,6 +10,7 @@ import { barcode, type Barcode } from "../domain/barcode.ts";
 import { lookup, type Product, type Result } from "../adapters/off.ts";
 
 import {
+  type Write,
   daySchema,
   settingsWriteSchema,
   writeSchema,
@@ -137,24 +138,7 @@ export function createApp(
         })
       : c.json({ status: "conflict" }, 409);
   });
-  app.put("/api/entries/:id", bodyLimit({ maxSize: 8192 }), async (c) => {
-    const body = await c.req.json().catch(() => null);
-    const edit = editSchema.safeParse(body);
-    if (edit.success && edit.data.id === c.req.param("id")) {
-      const result = ledger.edit(edit.data);
-      if (result.status === "conflict") return c.json(result, 409);
-      if (result.status === "invalid") return c.json(result, 400);
-      return c.json(result.entry);
-    }
-    const repeat = repeatSchema.safeParse(body);
-    if (repeat.success && repeat.data.id === c.req.param("id")) {
-      const entry = ledger.repeat(repeat.data);
-      return entry ? c.json(entry) : c.json({ status: "conflict" }, 409);
-    }
-    const input = writeSchema.safeParse(body);
-    if (!input.success || input.data.id !== c.req.param("id"))
-      return c.json({ status: "invalid" }, 400);
-    const { catalog, label } = input.data;
+  function matchProduct({ catalog, label }: Write) {
     const identity = catalog && productKey(catalog);
     const current = identity ? ledger.cache.get(identity) : undefined;
     const match =
@@ -177,6 +161,27 @@ export function createApp(
       original.values.protein === label.protein &&
       original.values.carbs === label.carbs &&
       original.values.fat === label.fat;
+    return { match, matchesCatalog, identity };
+  }
+  app.put("/api/entries/:id", bodyLimit({ maxSize: 8192 }), async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const edit = editSchema.safeParse(body);
+    if (edit.success && edit.data.id === c.req.param("id")) {
+      const result = ledger.edit(edit.data);
+      if (result.status === "conflict") return c.json(result, 409);
+      if (result.status === "invalid") return c.json(result, 400);
+      return c.json(result.entry);
+    }
+    const repeat = repeatSchema.safeParse(body);
+    if (repeat.success && repeat.data.id === c.req.param("id")) {
+      const entry = ledger.repeat(repeat.data);
+      return entry ? c.json(entry) : c.json({ status: "conflict" }, 409);
+    }
+    const input = writeSchema.safeParse(body);
+    if (!input.success || input.data.id !== c.req.param("id"))
+      return c.json({ status: "invalid" }, 400);
+    const { catalog } = input.data;
+    const { match, matchesCatalog, identity } = matchProduct(input.data);
     try {
       const entry = ledger.save(
         input.data,

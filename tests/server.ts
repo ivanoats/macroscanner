@@ -29,7 +29,7 @@ const fixture: typeof fetch = (url, init) => {
     )
       return Promise.resolve(Response.json({ foods: choices }));
     const selected = choices.find((choice) =>
-      endpoint.pathname.endsWith("/food/" + choice.fdcId),
+      endpoint.pathname.endsWith(`/food/${choice.fdcId}`),
     );
     if (selected) return Promise.resolve(Response.json(selected));
     const item = {

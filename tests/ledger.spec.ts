@@ -689,7 +689,7 @@ test("a saved label can be reused at once and survives a stopped or silent host"
   await expect(calories).toHaveValue("97");
 
   await page.unroute("**/api/lookup");
-  await page.route("**/api/lookup", () => {});
+  await page.route("**/api/lookup", () => undefined);
   await page.getByText("Look up").click();
   await expect(offline).toBeHidden();
   await expect(offline).toBeVisible({ timeout: 7000 });

@@ -136,11 +136,68 @@ export function App() {
       if (!controller.signal.aborted) setSearching(false);
     }
   }
+  function displayResult(
+    result: Result | null,
+    response: Response,
+    code: Barcode | string,
+    refresh: boolean,
+  ) {
+    if (
+      response.ok &&
+      result?.status === "choices" &&
+      Array.isArray(result.items) &&
+      result.items.length > 1
+    ) {
+      setChoices(result.items);
+      setMessage(
+        refresh
+          ? "Compare the saved label with the catalog. Keep the saved label or choose a replacement to log."
+          : "Multiple records match this barcode. Choose the one that matches your package.",
+      );
+      return;
+    }
+    if (
+      !result ||
+      result.status === "choices" ||
+      !response.ok ||
+      !["found", "incomplete", "not_found", "unavailable"].includes(
+        result.status,
+      )
+    ) {
+      setMessage(
+        typeof code === "string"
+          ? "USDA lookup unavailable. Try again or use Manual food."
+          : "Lookup unavailable. Check the barcode and try again.",
+      );
+      return;
+    }
+    if (result.status === "found") {
+      setProduct(result);
+      rememberProduct(result);
+      setMessage("");
+    } else {
+      if (
+        !refresh &&
+        typeof code !== "string" &&
+        result.status !== "unavailable"
+      )
+        setMissing(code);
+      setMessage(
+        {
+          incomplete: "The product record is incomplete.",
+          not_found: "No matching product found.",
+          unavailable: "Lookup unavailable. Try again.",
+        }[result.status],
+      );
+    }
+  }
   async function lookup(code: Barcode | string | null, refresh = false) {
     cancel();
     if (!refresh) setProduct(null);
-    if (!code)
-      return setMessage("Check the barcode length, format and check digit.");
+    if (!code) {
+      setMessage("Check the barcode length, format and check digit.");
+      return;
+    }
     lastLookup.current = code;
     const identity = typeof code === "string" ? code : code.gtin14;
     const local = readProduct(identity);
@@ -159,7 +216,7 @@ export function App() {
     // Allow for both providers, but not when this device already has a label.
     let timeout = setTimeout(expire, 20000);
     if (!refresh)
-      void local.then((saved) => {
+      local.then((saved) => {
         if (!saved) return;
         clearTimeout(timeout);
         timeout = setTimeout(expire, 5000);
@@ -181,52 +238,7 @@ export function App() {
       // The app answers in JSON. A bare 5xx comes from a proxy without a host.
       if (!result && (expired.signal.aborted || response.status >= 500))
         throw new Error("Host unavailable");
-      if (
-        response.ok &&
-        result?.status === "choices" &&
-        Array.isArray(result.items) &&
-        result.items.length > 1
-      ) {
-        setChoices(result.items);
-        setMessage(
-          refresh
-            ? "Compare the saved label with the catalog. Keep the saved label or choose a replacement to log."
-            : "Multiple records match this barcode. Choose the one that matches your package.",
-        );
-        return;
-      }
-      if (
-        !result ||
-        result.status === "choices" ||
-        !response.ok ||
-        !["found", "incomplete", "not_found", "unavailable"].includes(
-          result.status,
-        )
-      )
-        return setMessage(
-          typeof code === "string"
-            ? "USDA lookup unavailable. Try again or use Manual food."
-            : "Lookup unavailable. Check the barcode and try again.",
-        );
-      if (result.status === "found") {
-        setProduct(result);
-        void rememberProduct(result);
-        setMessage("");
-      } else {
-        if (
-          !refresh &&
-          typeof code !== "string" &&
-          result.status !== "unavailable"
-        )
-          setMissing(code);
-        setMessage(
-          {
-            incomplete: "The product record is incomplete.",
-            not_found: "No matching product found.",
-            unavailable: "Lookup unavailable. Try again.",
-          }[result.status],
-        );
-      }
+      displayResult(result, response, code, refresh);
     } catch {
       const saved = await local;
       if (controller.signal.aborted) return;
