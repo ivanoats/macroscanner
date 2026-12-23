@@ -67,7 +67,7 @@ function setup(
   const ledger = openLedger(":memory:");
   const app = createApp(origin, request, ledger, options.key ?? "fixture");
   async function scan(digits = raw, format = "UPC_A") {
-    const response = await app.request(origin + "/api/lookup", {
+    const response = await app.request(`${origin}/api/lookup`, {
       method: "POST",
       headers: {
         host: new URL(origin).host,
@@ -90,12 +90,15 @@ function usdaScan(
     signal?: AbortSignal | null,
   ) => Response | Promise<Response>,
 ) {
-  const code = barcode(raw, "UPC_A")!;
-  const client = usdaClient("fixture", async (url, init) =>
-    respond(
-      new URL(String(url)).pathname,
-      init?.body ? JSON.parse(String(init.body)).query : undefined,
-      init?.signal,
+  const code = barcode(raw, "UPC_A");
+  if (!code) throw Error("Invalid fixture barcode");
+  const client = usdaClient("fixture", (url, init) =>
+    Promise.resolve(
+      respond(
+        new URL(String(url)).pathname,
+        init?.body ? JSON.parse(String(init.body)).query : undefined,
+        init?.signal,
+      ),
     ),
   );
   return () => client.branded(code);

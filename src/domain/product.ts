@@ -59,7 +59,7 @@ const cachedSchema = z
 
 export function cachedProduct(raw: unknown, key: string): Product | undefined {
   const parsed = cachedSchema.safeParse(raw);
-  if (!parsed.success || productKey(parsed.data) !== key) return;
+  if (!parsed.success || productKey(parsed.data) !== key) return undefined;
   const { nutrition } = parsed.data;
   return {
     ...parsed.data,

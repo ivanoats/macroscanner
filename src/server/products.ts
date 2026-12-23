@@ -17,7 +17,7 @@ export function products(db: DatabaseSync) {
   const insert = db.prepare("INSERT INTO products VALUES(?,?,?)");
   function get(key: string) {
     const row = latest.get(key);
-    if (!row) return;
+    if (!row) return undefined;
     const product = cachedProduct(JSON.parse(String(row.snapshot)), key);
     if (!product) throw new Error("Invalid cached product");
     return product;

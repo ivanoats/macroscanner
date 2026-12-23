@@ -212,6 +212,56 @@ export function createApp(
       return c.json({ status: "unavailable" }, 503);
     }
   });
+  function prepareResult(
+    identity: string,
+    cached: Product | undefined,
+    result: Result,
+  ): Result {
+    if (
+      result.status === "found" &&
+      !cached &&
+      !result.partial &&
+      complete(result)
+    ) {
+      result = ledger.cache.remember(identity, result);
+    }
+    if (result.status === "found" && cached) {
+      result = {
+        status: "choices" as const,
+        items: [
+          cached,
+          { ...result, proposedFor: cached.cache?.revision ?? 0 },
+        ],
+      };
+    } else if (result.status === "choices") {
+      const proposed = result.items.map((p) => ({
+        ...p,
+        proposedFor: cached?.cache?.revision ?? 0,
+      }));
+      result = {
+        status: "choices" as const,
+        items: cached ? [cached, ...proposed] : proposed,
+      };
+    } else if (result.status === "found" && !result.cache) {
+      result = { ...result, proposedFor: 0 };
+    }
+    rememberProposals(result);
+    return result;
+  }
+  function rememberProposals(result: Result) {
+    const products =
+      result.status === "found"
+        ? [result]
+        : result.status === "choices"
+          ? result.items
+          : [];
+    for (const product of products) {
+      if (product.cache) continue;
+      lookups.set(`${product.code}:${product.capturedAt}`, product);
+      const first = lookups.keys().next();
+      if (lookups.size > 256 && !first.done) lookups.delete(first.value);
+    }
+  }
   app.post("/api/lookup", bodyLimit({ maxSize: 1024 }), async (c) => {
     const body = await c.req
       .json<{
@@ -243,43 +293,8 @@ export function createApp(
     const latest = ledger.cache.get(identity);
     if (latest && latest.cache?.revision !== cached?.cache?.revision)
       return c.json(latest);
-    if (
-      result.status === "found" &&
-      !cached &&
-      !result.partial &&
-      complete(result)
-    ) {
-      result = ledger.cache.remember(identity, result);
-    }
-    if (result.status === "found" && cached) {
-      result = {
-        status: "choices" as const,
-        items: [cached, { ...result, proposedFor: cached.cache!.revision }],
-      };
-    } else if (result.status === "choices") {
-      const proposed = result.items.map((p) => ({
-        ...p,
-        proposedFor: cached?.cache?.revision ?? 0,
-      }));
-      result = {
-        status: "choices" as const,
-        items: cached ? [cached, ...proposed] : proposed,
-      };
-    } else if (result.status === "found" && !result.cache) {
-      result = { ...result, proposedFor: 0 };
-    }
-    const products =
-      result.status === "found"
-        ? [result]
-        : result.status === "choices"
-          ? result.items
-          : [];
-    for (const product of products) {
-      if (product.cache) continue;
-      lookups.set(`${product.code}:${product.capturedAt}`, product);
-      const first = lookups.keys().next();
-      if (lookups.size > 256 && !first.done) lookups.delete(first.value);
-    }
+    if (result.status === "found" || result.status === "choices")
+      result = prepareResult(identity, cached, result);
     return c.json(result, result.status === "unavailable" ? 503 : 200);
   });
   app.use("/*", serveStatic({ root: "./dist" }));

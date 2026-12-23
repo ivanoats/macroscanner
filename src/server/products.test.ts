@@ -45,14 +45,14 @@ function api(path: string, request: typeof fetch) {
   const app = createApp(origin, request, ledger);
   const scan = async (body: object) =>
     (
-      await app.request(origin + "/api/lookup", {
+      await app.request(`${origin}/api/lookup`, {
         method: "POST",
         headers,
         body: JSON.stringify(body),
       })
     ).json();
   const log = (body: { id: string }) =>
-    app.request(origin + "/api/entries/" + body.id, {
+    app.request(`${origin}/api/entries/${body.id}`, {
       method: "PUT",
       headers,
       body: JSON.stringify(body),
@@ -142,8 +142,8 @@ it.each([
     }
     const bundle = backup(path, join(root, "store"));
     for (const ext of ["db", "json"]) {
-      const destination = join(root, "restore-" + ext + ".db");
-      restore(destination, join(bundle, "ledger." + ext), true);
+      const destination = join(root, `restore-${ext}.db`);
+      restore(destination, join(bundle, `ledger.${ext}`), true);
       expect(snapshotLedger(destination)).toEqual(snapshotLedger(path));
       expect(snapshotLedger(destination).rows.products).toHaveLength(3);
     }
@@ -196,7 +196,7 @@ it("retries missed lookups and keeps the saved label when refresh fails", async 
 it("rejects damaged or discontinuous product revisions during backup", async () => {
   const root = rootDir();
   const path = join(root, "ledger.db");
-  const { ledger, scan } = api(path, async () => provider());
+  const { ledger, scan } = api(path, () => Promise.resolve(provider()));
   await scan(upc);
   ledger.close();
   const store = join(root, "store");

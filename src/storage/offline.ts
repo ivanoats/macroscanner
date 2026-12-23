@@ -73,13 +73,13 @@ function transaction<T>(
   });
 }
 export function storeView(key: string, value: Day | Entry[]) {
-  const scoped = historyNamespace() + ":" + key;
-  return transaction<void>("views", "readwrite", (store) =>
+  const scoped = `${historyNamespace()}:${key}`;
+  return transaction<undefined>("views", "readwrite", (store) =>
     store.put({ value, at: Date.now() }, scoped),
-  ).catch(() => {});
+  ).catch(() => undefined);
 }
 export function view<T extends Day | Entry[]>(key: string) {
-  const scoped = historyNamespace() + ":" + key;
+  const scoped = `${historyNamespace()}:${key}`;
   return transaction<{ value: T; at: number } | undefined>(
     "views",
     "readonly",
@@ -101,7 +101,7 @@ export function listJobs() {
   });
 }
 export function enqueue(job: Job) {
-  return transaction<void>("jobs", "readwrite", (store) =>
+  return transaction<undefined>("jobs", "readwrite", (store) =>
     store.add(job, job.write.key),
   );
 }
@@ -131,7 +131,7 @@ export function transition(
         store.put({ ...job, state: "rejected" }, key);
       else if (action === "ack") store.delete(key);
       else return done(false);
-      done(true);
+      return done(true);
     };
   });
 }

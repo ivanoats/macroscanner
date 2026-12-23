@@ -7,7 +7,7 @@ function access(
   identity: string,
   product?: Product,
 ): Promise<Product | undefined> {
-  const key = historyNamespace() + ":" + identity;
+  const key = `${historyNamespace()}:${identity}`;
   return new Promise<Product | undefined>((resolve, reject) => {
     const request = indexedDB.open("macroscan-products", 1);
     request.onupgradeneeded = () =>

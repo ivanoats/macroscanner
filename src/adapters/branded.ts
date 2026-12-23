@@ -50,7 +50,7 @@ function parseProduct(
   profile: Profile,
 ): Product | undefined {
   const unit = servingUnit(data.servingSizeUnit);
-  if (!unit) return;
+  if (!unit) return undefined;
   const size = data.servingSize ?? undefined;
   const readLabel = (key: string) =>
     labelValue.safeParse(data.labelNutrients?.[key]).data?.value;
@@ -63,7 +63,7 @@ function parseProduct(
   const normalized = profile(data.foodNutrients ?? []);
   const perServing = size !== undefined && count(label) >= count(normalized);
   const values = perServing ? label : normalized;
-  if (!count(values)) return;
+  if (!count(values)) return undefined;
   const text = data.householdServingFullText?.trim();
   return {
     status: "found",
@@ -137,7 +137,7 @@ export async function brandedLookup(
         detail.data.fdcId !== id ||
         detail.data.gtinUpc.padStart(14, "0") !== code.gtin14
       )
-        return;
+        return undefined;
       return parseProduct(detail.data, capturedAt, profile);
     }),
   );
